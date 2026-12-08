@@ -24,6 +24,7 @@ OUT = os.path.join(ROOT, "html")
 PAGES = [
     ("README.md", "index.html", "Overview"),
     ("docs/USER-GUIDE.md", "USER-GUIDE.html", "User guide (manual use)"),
+    ("docs/SCRIPTS.md", "SCRIPTS.html", "Scripts: which, when, in what order"),
     ("docs/SETUP.md", "SETUP.html", "Server and BIG-IP setup"),
     ("docs/MANUAL-UPLOAD.md", "MANUAL-UPLOAD.html", "Uploaded certificates"),
     ("docs/CONFIGURATION.md", "CONFIGURATION.html", "Configuration reference"),

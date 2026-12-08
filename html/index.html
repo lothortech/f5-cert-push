@@ -28,7 +28,7 @@ hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
-</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html" class="cur">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="f5-cert-push">f5-cert-push</h1>
+</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html" class="cur">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="f5-cert-push">f5-cert-push</h1>
 <p><strong>Safe, repeatable TLS certificate deployment for F5 BIG-IP</strong></p>
 <table>
 <thead>
@@ -60,7 +60,7 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 </tr>
 <tr>
 <td>Start with</td>
-<td><a href="LAB.html">docs/LAB.html</a> (hands-on lab), then <a href="USER-GUIDE.html">docs/USER-GUIDE.html</a> (manual use) or <a href="SETUP.html">docs/SETUP.html</a> (unattended server)</td>
+<td><a href="SCRIPTS.html">docs/SCRIPTS.html</a>: which script to use, when, and the step-by-step path for your situation (lab, by hand, certbot, or an upload server)</td>
 </tr>
 </tbody>
 </table>
@@ -402,6 +402,10 @@ exits 4 when anything is out of date. See <a href="OPERATIONS.html">docs/OPERATI
 </thead>
 <tbody>
 <tr>
+<td><a href="SCRIPTS.html">docs/SCRIPTS.html</a></td>
+<td><strong>Start here</strong>: every script, when to use it, who runs it, and the step-by-step order for each way of working, with links into the other guides</td>
+</tr>
+<tr>
 <td><a href="LAB.html">docs/LAB.html</a></td>
 <td><strong>Hands-on lab</strong>: build a disposable lab on a lab BIG-IP or HA pair with <a href="../lab/build-lab.sh" download><code>lab/build-lab.sh</code></a>, then set up and use the tool from scratch; remove it all with <a href="../lab/remove-lab.sh" download><code>lab/remove-lab.sh</code></a></td>
 </tr>
@@ -411,7 +415,7 @@ exits 4 when anything is out of date. See <a href="OPERATIONS.html">docs/OPERATI
 </tr>
 <tr>
 <td><a href="SETUP.html">docs/SETUP.html</a></td>
-<td><strong>Start here for a new install</strong>: Linux server, staging folders, SSH key, BIG-IP prerequisites, first run, checklist</td>
+<td><strong>A new server</strong>: Linux server, staging folders, SSH key, BIG-IP prerequisites, first run, checklist</td>
 </tr>
 <tr>
 <td><a href="MANUAL-UPLOAD.html">docs/MANUAL-UPLOAD.html</a></td>

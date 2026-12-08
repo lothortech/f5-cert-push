@@ -9,7 +9,7 @@
 | Runs on | A Linux machine (see [System requirements](#system-requirements)); nothing is installed on the BIG-IP |
 | Works with | BIG-IP LTM: a standalone unit, or an active/standby HA pair (tested on 17.1.3.4) |
 | License | MIT |
-| Start with | [docs/LAB.md](docs/LAB.md) (hands-on lab), then [docs/USER-GUIDE.md](docs/USER-GUIDE.md) (manual use) or [docs/SETUP.md](docs/SETUP.md) (unattended server) |
+| Start with | [docs/SCRIPTS.md](docs/SCRIPTS.md): which script to use, when, and the step-by-step path for your situation (lab, by hand, certbot, or an upload server) |
 
 Deploy renewed TLS certificates to one or many **F5 BIG-IP** devices, safely and repeatably.
 
@@ -208,9 +208,10 @@ exits 4 when anything is out of date. See [docs/OPERATIONS.md](docs/OPERATIONS.m
 
 | | |
 |---|---|
+| [docs/SCRIPTS.md](docs/SCRIPTS.md) | **Start here**: every script, when to use it, who runs it, and the step-by-step order for each way of working, with links into the other guides |
 | [docs/LAB.md](docs/LAB.md) | **Hands-on lab**: build a disposable lab on a lab BIG-IP or HA pair with [`lab/build-lab.sh`](lab/build-lab.sh), then set up and use the tool from scratch; remove it all with [`lab/remove-lab.sh`](lab/remove-lab.sh) |
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | **For the person running it by hand**: SSH key, sorting and saving the certificate files (`f5-cert-sort.sh`), a small configuration, renaming a profile, the renewal routine, rollback |
-| [docs/SETUP.md](docs/SETUP.md) | **Start here for a new install**: Linux server, staging folders, SSH key, BIG-IP prerequisites, first run, checklist |
+| [docs/SETUP.md](docs/SETUP.md) | **A new server**: Linux server, staging folders, SSH key, BIG-IP prerequisites, first run, checklist |
 | [docs/MANUAL-UPLOAD.md](docs/MANUAL-UPLOAD.md) | Certificates uploaded by people: `f5-cert-install.sh`, setup, operator procedure, cron |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, with defaults and examples; how profiles and entries are chosen |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | First-time setup, day-to-day use, rollback, HA pairs, monitoring, troubleshooting |

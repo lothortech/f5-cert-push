@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (main)
+
+- Docs: new `docs/SCRIPTS.md`, the starting point: every script (`f5-cert-push.sh`, `f5-cert-sort.sh`,
+  `f5-cert-install.sh`, the lab scripts, the test suites and the documentation tools), what it is for, when to
+  use it and when not, who runs it, and the step-by-step order for the four ways of working (lab, by hand,
+  certbot server, upload server), each step linked to its section in the other guides; and how to go from the
+  lab to production. The README's "Start with" and documentation table point to it.
+
 ## 2.4.1
 
 Security fix in `f5-cert-sort.sh` (new in 2.4.0). `f5-cert-push.sh` and `f5-cert-install.sh` are unchanged

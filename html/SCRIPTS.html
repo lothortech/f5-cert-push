@@ -1,0 +1,482 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Scripts: which one, when, and in what order</title><style>
+:root{--bg:#fff;--fg:#1d2330;--mut:#5b6577;--line:#d9dee7;--code:#f3f5f8;--acc:#0b5cad;--side:#f7f8fb;--warn:#fff7e0;--warnb:#e3b341}
+@media (prefers-color-scheme:dark){:root{--bg:#14171d;--fg:#e4e8ef;--mut:#9aa5b8;--line:#2b3140;--code:#1d222c;--acc:#6cb2ff;--side:#191d25;--warn:#2a2412;--warnb:#a07c1c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.6 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+.wrap{display:flex;min-height:100vh}
+nav{width:250px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:20px 16px;position:sticky;top:0;align-self:flex-start;height:100vh;overflow:auto}
+nav .t{font-weight:700;margin:0 0 12px}
+nav a{display:block;padding:6px 10px;border-radius:6px;color:var(--fg);text-decoration:none;font-size:14px}
+nav a:hover{background:var(--code)}
+nav a.cur{background:var(--acc);color:#fff}
+main{flex:1;min-width:0;max-width:96%;padding:28px 2.5% 80px}
+h1{font-size:2rem;margin:.2em 0 .6em}
+h2{font-size:1.45rem;margin:2em 0 .6em;padding-bottom:.25em;border-bottom:1px solid var(--line)}
+h3{font-size:1.15rem;margin:1.6em 0 .4em}
+a{color:var(--acc)}
+code{background:var(--code);padding:.12em .35em;border-radius:4px;font:0.88em ui-monospace,SFMono-Regular,Consolas,Menlo,monospace}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:14px 16px;overflow:auto;line-height:1.45;position:relative}
+pre code{background:none;padding:0;font-size:.86rem}
+table{border-collapse:collapse;display:block;overflow:auto;max-width:100%;margin:1em 0}
+th,td{border:1px solid var(--line);padding:7px 11px;text-align:left;vertical-align:top}
+th{background:var(--code)}
+blockquote{margin:1em 0;padding:.6em 1em;background:var(--warn);border-left:4px solid var(--warnb);border-radius:4px}
+blockquote p{margin:.3em 0}
+img{max-width:100%;height:auto}
+hr{border:0;border-top:1px solid var(--line);margin:2em 0}
+.copy{position:absolute;top:6px;right:6px;font:12px system-ui;padding:3px 8px;border:1px solid var(--line);border-radius:5px;background:var(--bg);color:var(--mut);cursor:pointer}
+footer{margin-top:3em;color:var(--mut);font-size:13px}
+@media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
+@media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
+</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html" class="cur">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="scripts-which-one-when-and-in-what-order">Scripts: which one, when, and in what order</h1>
+<p>f5-cert-push comes with several scripts. This page says what each one is for, when to use it (and when not
+to), who runs it, and which guide has the step-by-step instructions. If you are new, read
+<a href="#1-pick-your-path">Pick your path</a> first: it sends you to the one procedure that fits how you get your
+certificates.</p>
+<ol>
+<li><a href="#1-pick-your-path">Pick your path</a></li>
+<li><a href="#2-the-scripts-at-a-glance">The scripts at a glance</a></li>
+<li><a href="#3-the-four-paths-step-by-step">The four paths, step by step</a></li>
+<li><a href="#4-each-script-in-detail">Each script in detail</a></li>
+<li><a href="#5-from-the-lab-to-production">From the lab to production</a></li>
+</ol>
+<hr />
+<h2 id="1-pick-your-path">1. Pick your path</h2>
+<table>
+<thead>
+<tr>
+<th>Your situation</th>
+<th>Path</th>
+<th>Main guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>You want to learn the tool or rehearse a change, on a <strong>lab</strong> BIG-IP</td>
+<td><strong>A. Lab</strong></td>
+<td><a href="LAB.html">LAB.html</a></td>
+</tr>
+<tr>
+<td><strong>You</strong> renew certificates by hand (a CA emails you the files) and push them from your own Linux machine</td>
+<td><strong>B. By hand</strong></td>
+<td><a href="USER-GUIDE.html">USER-GUIDE.html</a></td>
+</tr>
+<tr>
+<td>A Linux server renews certificates <strong>automatically with certbot</strong> (Let's Encrypt or another ACME CA)</td>
+<td><strong>C. certbot</strong></td>
+<td><a href="SETUP.html">SETUP.html</a> + <a href="OPERATIONS.html">OPERATIONS.html</a></td>
+</tr>
+<tr>
+<td>Certificates are bought or issued elsewhere and <strong>several people upload them</strong> to a server, which pushes them from cron</td>
+<td><strong>D. Upload server</strong></td>
+<td><a href="SETUP.html">SETUP.html</a> + <a href="MANUAL-UPLOAD.html">MANUAL-UPLOAD.html</a></td>
+</tr>
+</tbody>
+</table>
+<p>Not sure? Do path A first: it runs on a lab BIG-IP, uses the same commands as the other paths, and leaves
+nothing behind.</p>
+<h2 id="2-the-scripts-at-a-glance">2. The scripts at a glance</h2>
+<table>
+<thead>
+<tr>
+<th>Script</th>
+<th>What it does</th>
+<th>Use it when</th>
+<th>Who runs it, where</th>
+<th>Step by step</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><a href="../f5-cert-push.sh" download><code>f5-cert-push.sh</code></a></td>
+<td><strong>The tool.</strong> Reads the BIG-IPs, then installs a certificate into their client-ssl (and server-ssl) profiles in one transaction, with backup, verification, rollback and HA sync</td>
+<td>Every deployment, check, discovery, rename or rollback</td>
+<td>You (paths A, B) or root (paths C, D), on the Linux machine that has SSH to the BIG-IPs</td>
+<td><a href="USER-GUIDE.html">USER-GUIDE.html</a>, <a href="OPERATIONS.html">OPERATIONS.html</a></td>
+</tr>
+<tr>
+<td><a href="../f5-cert-sort.sh" download><code>f5-cert-sort.sh</code></a></td>
+<td>Turns the files a CA sends (any names; PEM, DER, <code>.p7b</code>, <code>.pfx</code>) into <code>cert.pem</code>, <code>chain.pem</code> and <code>privkey.pem</code>, checked</td>
+<td>The files are not already called <code>cert.pem</code>, <code>chain.pem</code> and <code>privkey.pem</code>, or you are not sure which file is which</td>
+<td>Whoever received the files, on any Linux machine with openssl. No BIG-IP access needed</td>
+<td><a href="USER-GUIDE.html#52-the-quick-way-let-f5-cert-sortsh-sort-them">User guide 5.2</a>, <a href="MANUAL-UPLOAD.html#2-uploading-a-certificate-operator">Manual upload 2</a></td>
+</tr>
+<tr>
+<td><a href="../f5-cert-install.sh" download><code>f5-cert-install.sh</code></a></td>
+<td>Picks up uploads marked <code>READY</code>, validates and installs them, then runs <code>f5-cert-push.sh</code>; retries a failed push</td>
+<td>Path D only: people upload certificates to a server</td>
+<td>root, from cron (every 15 minutes), on the upload server</td>
+<td><a href="MANUAL-UPLOAD.html">MANUAL-UPLOAD.html</a></td>
+</tr>
+<tr>
+<td><a href="../lab/build-lab.sh" download><code>lab/build-lab.sh</code></a></td>
+<td>Builds a disposable lab (<code>lab-*</code> objects) on a lab BIG-IP or pair, a lab CA, and the tool's SSH key</td>
+<td>Path A only. <strong>Never on a production BIG-IP</strong></td>
+<td>You, on a Linux machine with root SSH to the lab BIG-IP</td>
+<td><a href="LAB.html#1-build-the-lab-it-also-sets-up-the-tools-ssh-access">Lab 1</a></td>
+</tr>
+<tr>
+<td><a href="../lab/remove-lab.sh" download><code>lab/remove-lab.sh</code></a></td>
+<td>Removes every lab item from the BIG-IP(s) and this machine, at any point</td>
+<td>At the end of the lab, or to start the lab again</td>
+<td>You, on the machine that built the lab</td>
+<td><a href="LAB.html#16-remove-the-lab">Lab 16</a></td>
+</tr>
+<tr>
+<td><code>tests/*.sh</code></td>
+<td>The test suites: offline, regression, install, sorting helper, the BIG-IP suite, and the BIG-IP suite against an emulated BIG-IP (<code>tests/sim.sh</code>)</td>
+<td>After changing the scripts, or to check a new Linux platform. Not needed to use the tool</td>
+<td>A maintainer. <code>tests/f5.sh</code> needs a <strong>lab</strong> BIG-IP; the others need none</td>
+<td><a href="TESTING.html">TESTING.html</a></td>
+</tr>
+<tr>
+<td><code>tools/build-html.py</code>, <code>tools/check-docs.py</code></td>
+<td>Rebuild the HTML copies of the guides, and check that they match and every link works</td>
+<td>After editing any <code>.md</code> file</td>
+<td>A maintainer, anywhere with Python 3</td>
+<td><a href="TESTING.html#documentation">Testing: documentation</a></td>
+</tr>
+</tbody>
+</table>
+<p>Nothing is ever installed on the BIG-IP: every script that touches one does it over SSH, as root, with a key.</p>
+<h2 id="3-the-four-paths-step-by-step">3. The four paths, step by step</h2>
+<p>Each step names the script you run and the section that explains it. Do them in order; the first run of
+each path is always read-only or a rehearsal before anything changes.</p>
+<h3 id="path-a-the-lab">Path A: the lab</h3>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Run</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Download and check the release (<code>sha256sum -c SHA256SUMS</code>)</td>
+<td><a href="LAB.html#0-download-the-files">Lab 0</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>lab/build-lab.sh</code>: build the lab and set up the tool's SSH key</td>
+<td><a href="LAB.html#1-build-the-lab-it-also-sets-up-the-tools-ssh-access">Lab 1-2</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Save the "renewed" certificates the lab left for you: renamed, and a <code>.pfx</code> converted, by hand (outside the lab, <code>f5-cert-sort.sh</code> does this in one command)</td>
+<td><a href="LAB.html#4-save-the-certificate-files-you-were-sent">Lab 4</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>f5-cert-push.sh --discover --write-config</code>: draft the configuration from what is on the BIG-IP</td>
+<td><a href="LAB.html#5-write-the-starting-configuration-just-the-big-ips">Lab 5-7</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td><code>f5-cert-push.sh --validate</code>, then <code>--check</code>: no changes</td>
+<td><a href="LAB.html#8-check-the-files-and-the-configuration-no-network">Lab 8-9</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td><code>f5-cert-push.sh --dry-run</code>, then a real deploy</td>
+<td><a href="LAB.html#10-rehearse-then-deploy-one-certificate">Lab 10-12</a></td>
+</tr>
+<tr>
+<td>7</td>
+<td><code>f5-cert-push.sh --rollback</code>, then forward again; an out-of-sync pair; a failover</td>
+<td><a href="LAB.html#13-roll-back-and-forward-again">Lab 13-15</a></td>
+</tr>
+<tr>
+<td>8</td>
+<td><code>lab/remove-lab.sh --cleanup</code>: remove everything</td>
+<td><a href="LAB.html#16-remove-the-lab">Lab 16</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="path-b-by-hand-from-your-own-linux-machine">Path B: by hand, from your own Linux machine</h3>
+<p>One-time:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Run</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Download into <code>~/f5-cert-push</code></td>
+<td><a href="USER-GUIDE.html#2-one-time-setup">User guide 2</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>ssh-keygen</code>: a key for the tool only</td>
+<td><a href="USER-GUIDE.html#3-create-the-ssh-key">User guide 3</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Authorise the key on each BIG-IP (once, with your admin access)</td>
+<td><a href="USER-GUIDE.html#4-authorise-the-key-on-each-big-ip">User guide 4</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>f5-cert-push.sh --discover --write-config draft.conf</code>, check it, rename it to <code>f5-cert-push.conf</code></td>
+<td><a href="USER-GUIDE.html#6-write-the-configuration">User guide 6</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td>Optional: <code>f5-cert-push.sh --rename-profile</code> for a profile named after a date</td>
+<td><a href="USER-GUIDE.html#61-a-profile-with-an-awkward-name-renaming-it-first">User guide 6.1</a></td>
+</tr>
+</tbody>
+</table>
+<p>Each renewal:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Run</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>f5-cert-sort.sh NAME ~/Downloads/files/ --replace</code>: the new files into <code>certs/incoming/NAME/</code></td>
+<td><a href="USER-GUIDE.html#52-the-quick-way-let-f5-cert-sortsh-sort-them">User guide 5.2</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td><code>f5-cert-push.sh --validate</code>, <code>--deploy NAME --check</code>, <code>--dry-run</code>, then <code>--deploy NAME</code></td>
+<td><a href="USER-GUIDE.html#7-renewing-a-certificate-the-routine">User guide 7</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>If something is wrong: <code>f5-cert-push.sh --deploy NAME --rollback --set TIME</code></td>
+<td><a href="USER-GUIDE.html#8-if-something-is-wrong-rolling-back">User guide 8</a></td>
+</tr>
+</tbody>
+</table>
+<h3 id="path-c-a-certbot-server">Path C: a certbot server</h3>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Run</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Download, install into <code>/opt/f5-cert-push</code></td>
+<td><a href="SETUP.html#0-download-the-files">Setup 0</a>, <a href="SETUP.html#41-install-the-tools">Setup 4.1</a> (skip the upload folders and accounts, 4.2-4.3)</td>
+</tr>
+<tr>
+<td>2</td>
+<td>The tool's SSH key, authorised and its host key pinned on each BIG-IP</td>
+<td><a href="SETUP.html#5-ssh-key-and-trust">Setup 5</a>, <a href="SETUP.html#6-big-ip-setup">Setup 6</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>/etc/f5-cert-push.conf</code>, with each <code>[cert:]</code> pointing at certbot's folder: <code>le_dir = /etc/letsencrypt/live/NAME</code></td>
+<td><a href="SETUP.html#7-configuration-file">Setup 7</a>, <a href="CONFIGURATION.html">CONFIGURATION.html</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>f5-cert-push.sh --validate</code>, <code>--all --check</code>, one <code>--dry-run</code> and one real deploy by hand</td>
+<td><a href="SETUP.html#8-first-run-prove-it-then-schedule-it">Setup 8</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td>The certbot deploy hook: <code>f5-cert-push.sh --lineage "$RENEWED_LINEAGE" --quiet</code></td>
+<td><a href="OPERATIONS.html#31-from-certbot">Operations 3.1</a></td>
+</tr>
+<tr>
+<td>6</td>
+<td>A daily <code>f5-cert-push.sh --all --check --quiet</code> from cron or monitoring (exit 4 = out of date)</td>
+<td><a href="OPERATIONS.html#32-catch-drift-a-scheduled-check">Operations 3.2</a></td>
+</tr>
+</tbody>
+</table>
+<p><code>f5-cert-sort.sh</code> and <code>f5-cert-install.sh</code> are not used on this path: certbot already writes the files the
+tool reads.</p>
+<h3 id="path-d-an-upload-server">Path D: an upload server</h3>
+<p>Administrator, one-time:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Run</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td>Download, install into <code>/opt/f5-cert-push</code>, create the upload folders (mode 3770) and accounts</td>
+<td><a href="SETUP.html#0-download-the-files">Setup 0-4</a>, <a href="MANUAL-UPLOAD.html#1-one-time-setup-administrator">Manual upload 1</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td>The tool's SSH key, authorised and its host key pinned on each BIG-IP</td>
+<td><a href="SETUP.html#5-ssh-key-and-trust">Setup 5-6</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td><code>/etc/f5-cert-push.conf</code>, with <code>le_dir = /etc/f5-certs/NAME/current</code></td>
+<td><a href="SETUP.html#7-configuration-file">Setup 7</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td><code>f5-cert-install.sh --dry-run</code>, then one real upload and push by hand</td>
+<td><a href="SETUP.html#8-first-run-prove-it-then-schedule-it">Setup 8</a>, <a href="MANUAL-UPLOAD.html#3-running-it-by-hand">Manual upload 3</a></td>
+</tr>
+<tr>
+<td>5</td>
+<td>The cron file: <code>f5-cert-install.sh --quiet</code> every 15 minutes</td>
+<td><a href="SETUP.html#84-schedule-it">Setup 8.4</a></td>
+</tr>
+</tbody>
+</table>
+<p>Operator, each certificate:</p>
+<table>
+<thead>
+<tr>
+<th>Step</th>
+<th>Run</th>
+<th>Guide</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>1</td>
+<td><code>f5-cert-sort.sh NAME files/ --dest ~/upload/NAME</code> on your machine (or <code>--dest</code> the upload folder <code>--ready</code> on the server)</td>
+<td><a href="MANUAL-UPLOAD.html#2-uploading-a-certificate-operator">Manual upload 2</a></td>
+</tr>
+<tr>
+<td>2</td>
+<td>Upload <code>cert.pem</code>, <code>chain.pem</code>, <code>privkey.pem</code> by SFTP, then create <code>READY</code> <strong>last</strong></td>
+<td><a href="MANUAL-UPLOAD.html#2-uploading-a-certificate-operator">Manual upload 2</a></td>
+</tr>
+<tr>
+<td>3</td>
+<td>Within 15 minutes the cron run installs and pushes it; a <code>FAILED</code> file in the folder says why if it did not</td>
+<td><a href="MANUAL-UPLOAD.html#common-rejections">Common rejections</a></td>
+</tr>
+<tr>
+<td>4</td>
+<td>Going back to the previous certificate, if needed</td>
+<td><a href="MANUAL-UPLOAD.html#5-going-back-to-a-previous-certificate">Manual upload 5</a></td>
+</tr>
+</tbody>
+</table>
+<h2 id="4-each-script-in-detail">4. Each script in detail</h2>
+<h3 id="f5-cert-pushsh">f5-cert-push.sh</h3>
+<p>The only script that changes a production BIG-IP. Everything else prepares files for it or runs it.</p>
+<table>
+<thead>
+<tr>
+<th>You want to</th>
+<th>Run</th>
+<th>Changes the BIG-IP?</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Check the configuration and certificate files</td>
+<td><code>--validate</code></td>
+<td>No (no network)</td>
+</tr>
+<tr>
+<td>See the profiles, certificates, virtual servers and sync status</td>
+<td><code>--discover [--f5 NAME]</code></td>
+<td>No</td>
+</tr>
+<tr>
+<td>Draft a configuration from what is there</td>
+<td><code>--discover --write-config FILE</code></td>
+<td>No</td>
+</tr>
+<tr>
+<td>Know whether a BIG-IP is out of date</td>
+<td><code>--deploy NAME --check</code> or <code>--all --check</code> (exit 4 = out of date)</td>
+<td>No</td>
+</tr>
+<tr>
+<td>See exactly what a deploy would do</td>
+<td><code>--deploy NAME --dry-run</code></td>
+<td>No</td>
+</tr>
+<tr>
+<td>Deploy</td>
+<td><code>--deploy NAME</code> (or <code>--env LABEL</code>, <code>--all</code>, <code>--lineage DIR</code>)</td>
+<td>Yes, in one transaction, rolled back if verification fails</td>
+</tr>
+<tr>
+<td>Give a profile a better name</td>
+<td><code>--rename-profile OLD --to NEW --f5 NAME</code> (try <code>--dry-run</code> first)</td>
+<td>Yes; keeps the old profile and an undo script</td>
+</tr>
+<tr>
+<td>Go back to before a run</td>
+<td><code>--deploy NAME --list-backups</code>, then <code>--deploy NAME --rollback --set TIME</code></td>
+<td>Yes</td>
+</tr>
+</tbody>
+</table>
+<p>Every option and exit code: <a href="index.html#actions">README: Actions</a>, <a href="index.html#exit-codes">Exit codes</a>.
+Every setting: <a href="CONFIGURATION.html">CONFIGURATION.html</a>. Day-to-day use, rollback, HA pairs, troubleshooting:
+<a href="OPERATIONS.html">OPERATIONS.html</a>.</p>
+<p><strong>Do not</strong> run it against a pair that is not In Sync (it refuses), edit the profiles by hand while it runs,
+or point <code>le_dir</code> at an upload folder.</p>
+<h3 id="f5-cert-sortsh">f5-cert-sort.sh</h3>
+<pre><code class="language-bash">f5-cert-sort.sh NAME FILE|DIR... [--dest DIR] [--replace] [--ready] [--dry-run]
+</code></pre>
+<p><code>NAME</code> is the certificate's folder and, normally, its <code>[cert:NAME]</code> section. It finds the certificate that
+matches the key, builds the chain by signature (not by file name), leaves out the root, checks the result, and
+only then writes. Without <code>--dest</code> it writes to <code>~/f5-cert-push/certs/incoming/NAME/</code>. Use <code>--dry-run</code> to see
+what it found; <code>--replace</code> to overwrite an earlier set (the old files are kept); <code>--ready</code> when writing straight
+into an upload folder of path D. A <code>.pfx</code> asks for its password, so run it at a terminal.</p>
+<p>It does not contact a BIG-IP and does not deploy: run <code>f5-cert-push.sh</code> (path B) or let the upload server do it
+(path D) afterwards. Details: <a href="USER-GUIDE.html#52-the-quick-way-let-f5-cert-sortsh-sort-them">User guide 5.2</a>.</p>
+<h3 id="f5-cert-installsh">f5-cert-install.sh</h3>
+<p>Run by cron as root on the upload server; by hand only to test or to see the state:</p>
+<pre><code class="language-bash">sudo /opt/f5-cert-push/f5-cert-install.sh --status      # installed certificates and upload folders
+sudo /opt/f5-cert-push/f5-cert-install.sh --dry-run     # validate what is waiting, change nothing
+sudo /opt/f5-cert-push/f5-cert-install.sh               # install what is waiting and push now
+</code></pre>
+<p>It refuses to run if the upload area can be changed by anyone but root, and skips an upload folder that is not
+root-owned and sticky. Options and exit codes: <a href="MANUAL-UPLOAD.html#4-options">Manual upload 4</a>. Not used on paths
+A, B or C.</p>
+<h3 id="labbuild-labsh-and-labremove-labsh">lab/build-lab.sh and lab/remove-lab.sh</h3>
+<p>Lab only: everything they create on the BIG-IP is named <code>lab-*</code>, and <code>remove-lab.sh</code> removes every <code>lab-*</code>
+item it finds, whoever made it. <strong>Do not run either on a BIG-IP that has objects of its own named <code>lab-*</code>.</strong>
+<code>build-lab.sh</code> asks you to confirm each BIG-IP's SSH host key before logging in; <code>remove-lab.sh --cleanup</code> can
+be run at any point, even after a lab that stopped halfway. Options: <code>--help</code> of each, and
+<a href="LAB.html#the-lab-scripts">The lab scripts</a>.</p>
+<h3 id="the-test-suites-and-the-documentation-tools">The test suites and the documentation tools</h3>
+<p>For maintainers. Before changing a script, run the suites that need no BIG-IP (<code>tests/offline.sh</code>,
+<code>tests/regress.sh</code>, <code>tests/install.sh</code> as root, <code>tests/sort.sh</code>, and <code>tests/sim.sh</code> for the BIG-IP scenarios
+against an emulated BIG-IP); before a release, also <code>tests/f5.sh</code> against a lab BIG-IP or pair. After editing a
+document, run <code>python tools/build-html.py</code> and then <code>python tools/check-docs.py</code>. See <a href="TESTING.html">TESTING.html</a>.</p>
+<h2 id="5-from-the-lab-to-production">5. From the lab to production</h2>
+<p>The lab uses the same tool and the same commands; what changes is the BIG-IP, the key and the configuration.</p>
+<ol>
+<li>Run <code>lab/remove-lab.sh --cleanup</code>. It also removes the lab's SSH key from the BIG-IPs and this machine.</li>
+<li>Pick path B, C or D above and follow its one-time steps: a <strong>new</strong> key for the tool, authorised on the
+   production BIG-IPs, and their host keys pinned.</li>
+<li>Draft the configuration from the production BIG-IP with <code>--discover --write-config</code>, as in the lab, and
+   check every deployment before renaming the draft.</li>
+<li>Prove it read-only first (<code>--validate</code>, <code>--check</code>), rehearse with <code>--dry-run</code>, and deploy one certificate by
+   hand before scheduling anything.</li>
+</ol><footer>Generated from <code>docs/SCRIPTS.md</code>. Edit the Markdown file and run <code>python tools/build-html.py</code> to regenerate.</footer></main></div><script>
+document.querySelectorAll('pre').forEach(function(p){
+  if(!navigator.clipboard){return}
+  var b=document.createElement('button');b.className='copy';b.textContent='Copy';
+  b.onclick=function(){navigator.clipboard.writeText(p.innerText.replace(/\nCopy$/,'')).then(function(){b.textContent='Copied';setTimeout(function(){b.textContent='Copy'},1500)})};
+  p.appendChild(b);
+});
+</script></body></html>

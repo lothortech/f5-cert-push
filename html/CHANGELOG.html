@@ -28,7 +28,15 @@ hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
-</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="unreleased-main">Unreleased (main)</h2>
+<ul>
+<li>Docs: new <code>docs/SCRIPTS.md</code>, the starting point: every script (<code>f5-cert-push.sh</code>, <code>f5-cert-sort.sh</code>,
+  <code>f5-cert-install.sh</code>, the lab scripts, the test suites and the documentation tools), what it is for, when to
+  use it and when not, who runs it, and the step-by-step order for the four ways of working (lab, by hand,
+  certbot server, upload server), each step linked to its section in the other guides; and how to go from the
+  lab to production. The README's "Start with" and documentation table point to it.</li>
+</ul>
 <h2 id="241">2.4.1</h2>
 <p>Security fix in <code>f5-cert-sort.sh</code> (new in 2.4.0). <code>f5-cert-push.sh</code> and <code>f5-cert-install.sh</code> are unchanged
 apart from the version.</p>
