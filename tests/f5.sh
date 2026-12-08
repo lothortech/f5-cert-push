@@ -20,6 +20,7 @@
 #        device group with manual sync, F5_TEST_HOST active. p7 FAILS OVER the pair
 #        (and back): only on a lab pair.
 #   F5_TEST_ONLY="s2 s9"         run only the named scenarios
+#   F5_TEST_SKIP="s16"           skip the named scenarios
 #   T_VERBOSE=1                  show output for failures
 #
 # Run it on a Linux host that can reach the BIG-IP over SSH, as a user who can read
@@ -39,6 +40,7 @@ BUSER="${F5_TEST_USER:-root}"
 VSA="${F5_TEST_VS_A:-10.1.10.77}"
 VSB="${F5_TEST_VS_B:-10.1.10.78}"
 ONLY="${F5_TEST_ONLY:-}"
+SKIP="${F5_TEST_SKIP:-}"
 PEER="${F5_TEST_PEER_HOST:-}"
 
 KH="${TMP}/known_hosts"
@@ -69,7 +71,7 @@ f5p() { ssh -T -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes -o LogLevel=ERRO
           -o StrictHostKeyChecking=yes -o ConnectTimeout=15 -p "$PORT" -o ControlMaster=auto -o ControlPath="$CMP" \
           -o ControlPersist=900 "${BUSER}@${PEER}" "$@"; }
 pair_group() { f5 "tmsh -q list cm device-group one-line" | awk '/type sync-failover/ {print $3; exit}'; }
-group_status() { f5 "tmsh -q show cm sync-status field-fmt" | sed -n "s/^ *details\.[0-9]*\.details $1 (\([^)]*\)).*/\1/p"; }
+group_status() { f5 "tmsh -q show cm sync-status field-fmt" | sed -n "s/^ *details\.[0-9]*\.details \"\{0,1\}$1 (\([^)]*\)).*/\1/p"; }
 # Push the active unit's configuration to its peer and wait for In Sync.
 group_sync() {   # group_sync [FROM: f5|f5p]
   local via="${1:-f5}" g i
@@ -80,7 +82,7 @@ group_sync() {   # group_sync [FROM: f5|f5p]
 }
 failover_state() { "$1" "tmsh -q show sys failover" | awk 'NR == 1 {print tolower($2)}'; }
 
-want() { [[ -z "$ONLY" || " $ONLY " == *" $1 "* ]]; }
+want() { [[ " $SKIP " != *" $1 "* ]] && [[ -z "$ONLY" || " $ONLY " == *" $1 "* ]]; }
 
 #######################################################################
 # BIG-IP fixtures and inspection
@@ -90,7 +92,10 @@ f5_cleanup() {
 # "cd /" makes "recursive" span every partition; names print as Partition/name.
 all() { printf '%s\n' 'cd /' "list $1 one-line recursive" | tmsh -q 2>/dev/null | awk -v f="$2" '{print $f}' | grep -E '(^|/)zzz'; }
 for v in $(all 'ltm virtual' 3); do tmsh delete ltm virtual "/$v" >/dev/null 2>&1; done
-for p in $(all 'ltm profile client-ssl' 4); do tmsh delete ltm profile client-ssl "/$p" >/dev/null 2>&1; done
+# twice: a profile that is another one's parent (defaults-from) can only go after its child
+for t in client-ssl server-ssl client-ssl server-ssl; do
+  for p in $(all "ltm profile $t" 4); do tmsh delete ltm profile "$t" "/$p" >/dev/null 2>&1; done
+done
 for c in $(all 'sys file ssl-cert' 4); do tmsh delete sys crypto cert "/$c" >/dev/null 2>&1; done
 for k in $(all 'sys file ssl-key' 4); do tmsh delete sys crypto key "/$k" >/dev/null 2>&1; done
 if tmsh -q list auth partition zzz-part 2>/dev/null | grep -q '^auth partition'; then tmsh delete auth partition zzz-part >/dev/null 2>&1; fi
@@ -134,6 +139,17 @@ obj_fp() {    # fingerprint (hex, no colons) of a certificate object
   f5 "tmsh -q list sys file ssl-cert $1 fingerprint" | awk '$1 == "fingerprint" { print $2 }' | sed 's#.*/##' | tr -d ':' | tr 'a-f' 'A-F'
 }
 bound_fp() { local c; c="$(bound_cert "$1" "$2")"; [[ -n "$c" ]] && obj_fp "$c"; }
+srv_prop() {  # srv_prop PROFILE cert|chain|key   (a server-ssl profile's object)
+  f5 "tmsh -q list ltm profile server-ssl $1 $2" | awk -v k="$2" '$1 == k { print $2 }'
+}
+srv_fp() { local c; c="$(srv_prop "$1" cert)"; [[ -n "$c" && "$c" != none ]] && obj_fp "$c"; }
+vs_profiles() {  # vs_profiles VS -> "profile:context" lines
+  f5 "tmsh -q list ltm virtual $1 profiles" | awk '
+    /^        [^ ]+ \{ *\}$/ { print $1 ":all"; next }
+    /^        [^ ]+ \{$/ { p = $1; next }
+    /^            context / { print p ":" $2 }'
+}
+prof_exists() { [[ -n "$(f5 "tmsh -q list ltm profile $1 $2 2>/dev/null")" ]]; }
 served_fp() { # served_fp IP -> fingerprint the virtual server presents (probed from the BIG-IP)
   f5 "echo | timeout 12 openssl s_client -connect $1:443 -servername zzz.test 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null" | cut -d= -f2 | tr -d ':'
 }
@@ -223,7 +239,16 @@ f5 "tmsh create ltm profile client-ssl zzz-t4 defaults-from clientssl cert-key-c
 f5 "tmsh create ltm profile client-ssl zzz-other defaults-from clientssl cert-key-chain replace-all-with { e1 { cert default.crt key default.key } }" >/dev/null
 f5 "tmsh create ltm profile client-ssl zzz-inh defaults-from clientssl" >/dev/null
 f5 "tmsh create ltm virtual zzz-vs1 destination ${VSA}:443 ip-protocol tcp profiles add { tcp { } zzz-t1 { context clientside } }" >/dev/null
-f5 "tmsh create ltm virtual zzz-vs2 destination ${VSB}:443 ip-protocol tcp profiles add { tcp { } zzz-other { context clientside } }" >/dev/null
+# server-ssl (2.4.0): one with a certificate of its own, one without
+f5 "tmsh create ltm profile server-ssl zzz-s1 defaults-from serverssl cert default.crt key default.key chain none" >/dev/null
+f5 "tmsh create ltm profile server-ssl zzz-s0 defaults-from serverssl" >/dev/null
+f5 "tmsh create ltm virtual zzz-vs2 destination ${VSB}:443 ip-protocol tcp profiles add { tcp { } zzz-other { context clientside } zzz-s1 { context serverside } }" >/dev/null
+# --rename-profile (2.4.0): a date-named client-ssl profile with a child, a server-ssl one,
+# both on a virtual server on port 8443 of the first test address
+f5 "tmsh create ltm profile client-ssl zzz-r-2024-03-11 defaults-from clientssl cert-key-chain replace-all-with { e1 { cert default.crt key default.key } }" >/dev/null
+f5 "tmsh create ltm profile client-ssl zzz-r-child defaults-from zzz-r-2024-03-11" >/dev/null
+f5 "tmsh create ltm profile server-ssl zzz-rs-2024-03-11 defaults-from serverssl cert default.crt key default.key chain none" >/dev/null
+f5 "tmsh create ltm virtual zzz-vs4 destination ${VSA}:8443 ip-protocol tcp profiles add { tcp { } zzz-r-2024-03-11 { context clientside } zzz-rs-2024-03-11 { context serverside } }" >/dev/null
 f5 "tmsh save sys config" >/dev/null
 DEFFP="$(obj_fp default.crt)"
 if [[ -z "$DEFFP" || "$(entries zzz-t3 | wc -l)" != 2 || -z "$(served_fp "$VSA")" ]]; then
@@ -933,6 +958,186 @@ fi
 #######################################################################
 # HA pair: config-sync (F5_TEST_PEER_HOST)
 #######################################################################
+#######################################################################
+if want s24; then
+echo "== s24: a server-ssl profile is deployed, checked and rolled back with the client-ssl profile"
+#######################################################################
+SRV_DEPLOY="[deploy:srv]
+f5 = t
+cert = zt
+profile = zzz-t4
+server_profile = zzz-s1
+"
+use_cert d
+conf "$SRV_DEPLOY"
+S1_PREV="$(srv_prop zzz-s1 cert)"; T4_PREV="$(bound_cert zzz-t4 e1)"
+tool --deploy srv --check
+expect_rc 4 "--check covers the server-ssl profile (exit 4)"; expect_has "server-ssl zzz-s1: uses" "--check names the server-ssl profile"
+tool --deploy srv --dry-run
+expect_rc 0 "--dry-run exits 0"; expect_has "repoint server-ssl zzz-s1" "--dry-run names the server-ssl profile"
+expect_eq "$(srv_prop zzz-s1 cert)" "$S1_PREV" "--check and --dry-run left the server-ssl profile alone"
+tool --deploy srv
+expect_rc 0 "deploy with a server-ssl profile exits 0"
+expect_has "and 1 server-ssl profile(s) in a single transaction" "both kinds are switched in one transaction"
+expect_eq "$(srv_fp zzz-s1)" "$CUR_FP" "the server-ssl profile uses the new certificate"
+expect_eq "$(bound_fp zzz-t4 e1)" "$CUR_FP" "the client-ssl profile uses the new certificate"
+expect_eq "$(srv_prop zzz-s1 key)" "$(bound_key zzz-t4 e1)" "both use the same new key object"
+expect_eq "$(srv_prop zzz-s1 chain)" "$(bound_chain zzz-t4 e1)" "both use the same new chain object"
+S24_TS="$(printf '%s\n' "$OUT" | sed -n 's/.*--deploy srv --f5 t --rollback --set \([0-9-]*\).*/\1/p' | head -1)"
+expect_true "the backup inventory lists the server-ssl profile" f5 "grep -Eq '^sbind[|](/Common/)?zzz-s1[|]' /shared/cert-backups/zzz-cert/${S24_TS}/INVENTORY"
+tool --deploy srv
+expect_rc 0 "a second run exits 0"; expect_has "UPTODATE" "the second run finds both kinds up to date"
+tool --deploy srv --rollback --set "$S24_TS"
+expect_rc 0 "--rollback exits 0"; expect_has "RESTORED" "the rollback is confirmed"
+expect_eq "$(srv_prop zzz-s1 cert)" "$S1_PREV" "the server-ssl profile is back on its previous certificate"
+expect_eq "$(bound_cert zzz-t4 e1)" "$T4_PREV" "the client-ssl profile is back on its previous certificate"
+# a failed verification puts the server-ssl profile back too
+use_cert e
+conf "${SRV_DEPLOY}verify = ${VSB}:443 zzz.test
+"
+S1_PREV="$(srv_prop zzz-s1 cert)"
+tool --deploy srv
+expect_rc 3 "a failed verification rolls back (exit 3)"
+expect_eq "$(srv_prop zzz-s1 cert)" "$S1_PREV" "the server-ssl profile was rolled back with the rest"
+# refused before any change: no certificate of its own, and a missing profile
+S0="$(snapshot)"
+conf "[deploy:srv0]
+f5 = t
+cert = zt
+profile = zzz-t4
+server_profile = zzz-s0
+"
+tool --deploy srv0
+expect_rc 1 "a server-ssl profile with no certificate of its own is refused"; expect_has "no certificate and key of its own" "the reason is given"
+conf "[deploy:srvx]
+f5 = t
+cert = zt
+server_profile = zzz-nonexistent
+"
+tool --deploy srvx
+expect_rc 1 "a missing server-ssl profile is refused"; expect_has "does not exist on the BIG-IP" "the missing profile is named"
+expect_eq "$(snapshot)" "$S0" "the refusals changed nothing"
+expect_eq "$(srv_prop zzz-s0 cert)" "none" "the server-ssl profile without a certificate was left alone"
+fi
+
+#######################################################################
+if want s25; then
+echo "== s25: --rename-profile moves the virtual servers to a new client-ssl profile, and can be undone"
+#######################################################################
+# A separate [f5:] for the renames, so that their backups are under a zzz-* folder.
+RN_F5="[f5:tr]
+host = ${HOST}
+port = ${PORT}
+user = ${BUSER}
+ssh_key = ${KEY}
+known_hosts_file = ${KH}
+backup_dir_remote = /shared/cert-backups/zzz-rn
+"
+conf "${RN_F5}
+[deploy:dated]
+f5 = tr
+cert = zt
+profile = zzz-r-2024-03-11
+"
+OLDP=zzz-r-2024-03-11; NEWP=zzz-r-clientssl
+V0="$(vs_profiles zzz-vs4)"
+tool --rename-profile "$OLDP" --to "$NEWP" --f5 tr --dry-run
+expect_rc 0 "--rename-profile --dry-run exits 0"; expect_has "DRY RUN: this would" "the dry run says so"
+expect_has "/Common/zzz-vs4  (context clientside)" "the dry run lists the virtual server and its context"
+expect_has "profile /Common/zzz-r-child inherits from /Common/${OLDP}" "the child profile is warned about"
+expect_false "the dry run made no copy" prof_exists client-ssl "$NEWP"
+expect_eq "$(vs_profiles zzz-vs4)" "$V0" "the dry run moved nothing"
+tool --rename-profile "$OLDP" --to "$NEWP" --f5 tr
+expect_rc 0 "--rename-profile exits 0"
+expect_true "the new profile exists" prof_exists client-ssl "$NEWP"
+expect_true "the old profile is kept" prof_exists client-ssl "$OLDP"
+expect_true "the virtual server uses the new profile, clientside" grep -qx "${NEWP}:clientside" <<<"$(vs_profiles zzz-vs4)"
+expect_false "the virtual server no longer uses the old profile" grep -q "^${OLDP}:" <<<"$(vs_profiles zzz-vs4)"
+expect_true "the server-ssl profile on it is untouched" grep -qx "zzz-rs-2024-03-11:serverside" <<<"$(vs_profiles zzz-vs4)"
+expect_eq "$(bound_cert "$NEWP" e1)" "$(bound_cert "$OLDP" e1)" "the copy has the same certificate"
+expect_eq "$(f5 "tmsh -q list ltm profile client-ssl $NEWP defaults-from ciphers" | md5sum)" \
+          "$(f5 "tmsh -q list ltm profile client-ssl $OLDP defaults-from ciphers" | sed "s/$OLDP/$NEWP/" | md5sum)" "the copy has the same settings"
+expect_has "change   profile = ${OLDP}   to   profile = ${NEWP}" "the configuration line to change is printed"
+expect_true "the change was saved (bigip.conf)" f5 "grep -q '$NEWP' /config/bigip.conf"
+UNDO="$(printf '%s\n' "$OUT" | sed -n 's/.*to undo it: on the BIG-IP, bash \([^ ]*\).*/\1/p' | head -1)"
+expect_true "the undo script is on the BIG-IP" f5 "test -x '$UNDO'"
+expect_true "the old profile's listing was kept" f5 "test -s '$(dirname "$UNDO")/old-profile.conf'"
+expect_true "a local copy of the undo script was kept" test -n "$(find "$BK/tr/_profile-renames" -name 'undo-*.sh' 2>/dev/null)"
+# a second rename to the same name is refused; --force accepts the existing profile
+tool --rename-profile "$OLDP" --to "$NEWP" --f5 tr
+expect_rc 1 "renaming to an existing name is refused"; expect_has "already exists" "the reason is given"
+# undo
+f5 "bash '$UNDO'" >/dev/null 2>&1
+expect_true "after the undo the virtual server uses the old profile again" grep -qx "${OLDP}:clientside" <<<"$(vs_profiles zzz-vs4)"
+expect_false "the undo deleted the copy" prof_exists client-ssl "$NEWP"
+# refusals before any change
+tool --rename-profile zzz-nonexistent --to zzz-r-x --f5 tr
+expect_rc 1 "a missing profile is refused"; expect_has "there is no client-ssl or server-ssl profile" "the missing profile is named"
+tool --rename-profile "$OLDP" --to /zzz-otherpart/x --f5 tr
+expect_rc 2 "another partition is refused"
+expect_eq "$(vs_profiles zzz-vs4)" "$V0" "the virtual server is as it was"
+fi
+
+#######################################################################
+if want s26; then
+echo "== s26: --rename-profile with a server-ssl profile keeps its serverside context"
+#######################################################################
+RN_F5="[f5:tr]
+host = ${HOST}
+port = ${PORT}
+user = ${BUSER}
+ssh_key = ${KEY}
+known_hosts_file = ${KH}
+backup_dir_remote = /shared/cert-backups/zzz-rn
+"
+conf "$RN_F5"
+tool --rename-profile zzz-rs-2024-03-11 --to zzz-rs-serverssl --f5 tr
+expect_rc 0 "renaming a server-ssl profile exits 0"
+expect_true "the new server-ssl profile exists" prof_exists server-ssl zzz-rs-serverssl
+expect_true "the virtual server uses it, serverside" grep -qx "zzz-rs-serverssl:serverside" <<<"$(vs_profiles zzz-vs4)"
+expect_eq "$(srv_prop zzz-rs-serverssl cert)" "$(srv_prop zzz-rs-2024-03-11 cert)" "the copy has the same certificate"
+# a deployment can now use the new name
+use_cert f
+conf "${RN_F5}
+[deploy:rs]
+f5 = tr
+cert = zt
+server_profile = zzz-rs-serverssl
+"
+tool --deploy rs
+expect_rc 0 "a deployment to the renamed server-ssl profile exits 0"
+expect_eq "$(srv_fp zzz-rs-serverssl)" "$CUR_FP" "the renamed profile has the new certificate"
+expect_eq "$(srv_prop zzz-rs-2024-03-11 cert)" "default.crt" "the old profile is unchanged"
+fi
+
+#######################################################################
+if want s27; then
+echo "== s27: discovery lists server-ssl profiles and drafts server_profile lines"
+#######################################################################
+# (profiles on the BIG-IP's default certificate are not listed: give zzz-s1 one first)
+use_cert h
+conf "[deploy:srv]
+f5 = t
+cert = zt
+profile = zzz-t4
+server_profile = zzz-s1
+"
+tool --deploy srv --force
+expect_rc 0 "zzz-s1 has a certificate of its own"
+conf ""
+rm -f "${TMP}/draft27.conf"
+tool --discover --f5 t --write-config "${TMP}/draft27.conf"
+expect_rc 0 "--discover exits 0"
+expect_has "server-ssl profile zzz-s1" "a server-ssl profile with a certificate is listed"
+expect_has "server-ssl profile(s) present no certificate of their own" "server-ssl profiles without one are counted"
+expect_true "the draft has a server_profile line" grep -q '^server_profile = zzz-s1$' "${TMP}/draft27.conf"
+expect_true "the server-ssl profile is in the same deployment as the client-ssl one on its certificate"   awk '/^\[deploy:/{d=$0} /^profile = zzz-t4$/{a=d} /^server_profile = zzz-s1$/{b=d} END{exit !(a != "" && a == b)}' "${TMP}/draft27.conf"
+expect_false "the profile without a certificate is not drafted" grep -q 'zzz-s0' "${TMP}/draft27.conf"
+expect_true "the draft says to rename it" grep -qi 'f5-cert-push.conf' "${TMP}/draft27.conf"
+run "$BIN" --config "${TMP}/draft27.conf" --list
+expect_rc 0 "the draft is a valid configuration (--list)"
+fi
+
 peer_entries() {   # like entries, on the peer
   f5p "tmsh -q list ltm profile client-ssl $1 cert-key-chain" | awk '
     function flush() { if (e != "") print e, c }
@@ -964,7 +1169,7 @@ group_sync; expect_eq "$(group_status "$G")" "In Sync" "the pair starts In Sync"
 tool --discover --f5 t --f5 peer --write-config "${TMP}/draft.conf"
 expect_rc 0 "--discover of both units exits 0"
 expect_has "device group ${G}" "the device group is shown"; expect_has "In Sync" "its sync status is shown"
-expect_has "standby" "the standby unit is identified"; expect_has "used by lothortech" "a profile's virtual servers are shown"
+expect_has "standby" "the standby unit is identified"; expect_has "used by zzz-vs1" "a profile's virtual servers are shown"
 expect_true "the draft configuration was written" test -s "${TMP}/draft.conf"
 expect_true "the draft lists both units in one deployment" grep -q '^f5      = t, peer$' "${TMP}/draft.conf"
 expect_true "the draft names an entry of the two-entry profile" grep -q '^profile = zzz-t3:e_ec$' "${TMP}/draft.conf"
@@ -1175,6 +1380,54 @@ expect_eq "$(bound_fp zzz-t1 e1)" "$CUR_FP" "the active unit has the good certif
 expect_eq "$(peer_cert zzz-t1 e1)" "$(bound_cert zzz-t1 e1)" "the standby has the same object"
 expect_eq "$(served_fp "$VSA")" "$CUR_FP" "the virtual server serves the good certificate"
 expect_eq "$(group_status "$G")" "In Sync" "the pair is In Sync"
+fi
+
+if [[ -n "$PEER" ]] && want p10; then
+echo "== p10: a server-ssl profile is synchronised to the standby; a rename runs only on the active unit"
+peer_srv() { f5p "tmsh -q list ltm profile server-ssl $1 cert" | awk '$1 == "cert" { print $2 }'; }
+use_cert g
+conf "[deploy:psrv]
+sync = auto
+f5 = peer
+f5 = t
+cert = zt
+profile = zzz-t1
+server_profile = zzz-s1
+verify = ${VSA}:443 zzz.test
+"
+group_sync
+tool --deploy psrv --force
+expect_rc 0 "deploy with a server-ssl profile to the pair exits 0"
+expect_true "the standby reports IN_SYNC" grep -Eq 'psrv@peer +IN_SYNC' <<<"$OUT"
+expect_eq "$(srv_fp zzz-s1)" "$CUR_FP" "the active unit's server-ssl profile has the new certificate"
+expect_eq "$(peer_srv zzz-s1)" "$(srv_prop zzz-s1 cert)" "the standby's server-ssl profile uses the same object"
+expect_eq "$(group_status "$G")" "In Sync" "the pair is In Sync"
+# rename: refused on the standby, done on the active unit, then synchronised
+RN_F5P="[f5:trp]
+host = ${PEER}
+port = ${PORT}
+user = ${BUSER}
+ssh_key = ${KEY}
+known_hosts_file = ${KH}
+backup_dir_remote = /shared/cert-backups/zzz-rn
+[f5:tr]
+host = ${HOST}
+port = ${PORT}
+user = ${BUSER}
+ssh_key = ${KEY}
+known_hosts_file = ${KH}
+backup_dir_remote = /shared/cert-backups/zzz-rn
+"
+conf "$RN_F5P"
+tool --rename-profile zzz-t2 --to zzz-t2-renamed --f5 trp
+expect_rc 1 "a rename on the standby is refused"; expect_has "not active" "the reason is given"
+expect_eq "$(group_status "$G")" "In Sync" "the refused rename left the pair In Sync"
+tool --rename-profile zzz-t2 --to zzz-t2-renamed --f5 tr
+expect_rc 0 "the rename on the active unit exits 0"
+expect_has "tmsh run cm config-sync to-group ${G}" "the sync command is printed"
+group_sync
+expect_eq "$(group_status "$G")" "In Sync" "the pair is In Sync after the sync"
+expect_true "the standby has the new profile after the sync" f5p "tmsh -q list ltm profile client-ssl zzz-t2-renamed >/dev/null"
 fi
 
 t_summary

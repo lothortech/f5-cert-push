@@ -4,8 +4,8 @@
 
 | | |
 |---|---|
-| Version | 2.3.1 |
-| What it is | A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback |
+| Version | 2.4.0 |
+| What it is | A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl (and, optionally, server-ssl) profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback |
 | Runs on | A Linux machine (see [System requirements](#system-requirements)); nothing is installed on the BIG-IP |
 | Works with | BIG-IP LTM: a standalone unit, or an active/standby HA pair (tested on 17.1.3.4) |
 | License | MIT |
@@ -23,8 +23,8 @@ deployment the tool then:
    SHA-256 checksums, and writes a self-verifying **restore script**.
 4. **Uploads** the new files to a private staging directory and checks their checksums on the BIG-IP.
 5. **Installs** them as new, timestamped objects (the old ones stay untouched).
-6. **Switches** every named client-ssl profile to the new objects in **one atomic tmsh transaction**
-   (all profiles change together, or none do), then saves the configuration.
+6. **Switches** every named client-ssl profile (and server-ssl profile, if you list any) to the new objects
+   in **one atomic tmsh transaction** (all profiles change together, or none do), then saves the configuration.
 7. **Verifies** the result: the profiles reference the new objects, and (optionally) your virtual
    servers really serve the new certificate.
 8. **Rolls back automatically** if verification fails, and **verifies the rollback** on the device; a
@@ -34,8 +34,10 @@ deployment the tool then:
 10. **Synchronises an HA pair** (config-sync), confirms both units loaded the change, and checks the standby.
 11. **Reports** a summary, and returns an exit code that automation can act on.
 
-It is a single Bash script plus a configuration file (and an optional wrapper, `f5-cert-install.sh`, for
-certificates that people upload by hand). Nothing is installed on the BIG-IP.
+It is a single Bash script plus a configuration file, with two optional helpers: `f5-cert-install.sh`, for
+certificates that people upload by hand, and `f5-cert-sort.sh`, which turns the files a CA sends (any names,
+PEM, DER, PKCS#7, PKCS#12) into the `cert.pem`, `chain.pem` and `privkey.pem` the tool reads. Nothing is
+installed on the BIG-IP.
 
 ```
    Linux machine                                      BIG-IP
@@ -70,8 +72,8 @@ certificates that people upload by hand). Nothing is installed on the BIG-IP.
 | | |
 |---|---|
 | Software | **BIG-IP (TMOS) 17.1.3.4: tested.** Other 15.1, 16.1 and 17.x releases are expected to work but are untested. BIG-IP Next is not supported (it has no `tmsh`). |
-| Platform | **Virtual Edition (VE): tested.** Hardware appliances, VIPRION/vCMP guests and F5OS (rSeries, VELOS) tenants run the same software and are expected to work, untested. |
-| Module | **LTM**, with existing **client-ssl profiles** to update. The tool changes the certificate inside a profile; it does not create profiles or virtual servers. |
+| Platform | **Virtual Edition (VE): tested.** Hardware appliances, VIPRION/vCMP guests and F5OS (rSeries, VELOS) tenants run the same software and are expected to work, untested by us (a customer runs it on 17.5.1 on an rSeries tenant). |
+| Module | **LTM**, with existing **client-ssl profiles** (and optionally **server-ssl profiles**) to update. The tool changes the certificate inside a profile; it does not create profiles or virtual servers. |
 | Account | **root**, logging in over SSH with a key, with a bash shell. **Appliance Mode** (which disables root and bash) is not supported. The tool needs `tmsh` and read access to `/config/filestore`. |
 | SSH key type | **ECDSA** (P-384 recommended) or RSA. Many BIG-IPs, FIPS-style settings in particular, refuse ed25519 keys without saying why. |
 | Device state | The unit that is changed must be **active**, with its configuration **fully loaded**. |
@@ -143,8 +145,9 @@ You must say what to act on; there is no "run everything" by accident.
 | `--dry-run` | print exactly what a deploy would do; change nothing |
 | `--validate` | check the config file and the local certificate files |
 | `--list` | show the deployments the config defines |
-| `--discover [--f5 NAME]` | show each BIG-IP's device groups and sync status, and every client-ssl profile with its certificate, chain, key, expiry and virtual servers |
-| `--discover --write-config FILE` | the same, plus a draft configuration (a new file): your configuration, plus a disabled deployment for every profile no deployment covers yet |
+| `--discover [--f5 NAME]` | show each BIG-IP's device groups and sync status, and every client-ssl and server-ssl profile with its certificate, chain, key, expiry and virtual servers |
+| `--discover --write-config FILE` | the same, plus a draft configuration (a new file): your configuration, plus a disabled deployment for every certificate whose profiles no deployment covers yet. Rename it to your configuration file once you have checked it |
+| `--rename-profile OLD --to NEW --f5 NAME` | copy a client-ssl or server-ssl profile to a new name and move every virtual server to it in one transaction, keeping the old profile and an undo script. Works with `--dry-run` ([User guide, 6.1](docs/USER-GUIDE.md#61-a-profile-with-an-awkward-name-renaming-it-first)) |
 | `--list-backups` | list the backup sets for the selected deployments |
 | `--rollback --set TS` | restore the state captured just before run `TS` |
 
@@ -206,13 +209,13 @@ exits 4 when anything is out of date. See [docs/OPERATIONS.md](docs/OPERATIONS.m
 | | |
 |---|---|
 | [docs/LAB.md](docs/LAB.md) | **Hands-on lab**: build a disposable lab on a lab BIG-IP or HA pair with [`lab/build-lab.sh`](lab/build-lab.sh), then set up and use the tool from scratch; remove it all with [`lab/remove-lab.sh`](lab/remove-lab.sh) |
-| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | **For the person running it by hand**: SSH key, saving the certificate files, a small configuration, the renewal routine, rollback |
+| [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | **For the person running it by hand**: SSH key, sorting and saving the certificate files (`f5-cert-sort.sh`), a small configuration, renaming a profile, the renewal routine, rollback |
 | [docs/SETUP.md](docs/SETUP.md) | **Start here for a new install**: Linux server, staging folders, SSH key, BIG-IP prerequisites, first run, checklist |
 | [docs/MANUAL-UPLOAD.md](docs/MANUAL-UPLOAD.md) | Certificates uploaded by people: `f5-cert-install.sh`, setup, operator procedure, cron |
 | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) | Every setting, with defaults and examples; how profiles and entries are chosen |
 | [docs/OPERATIONS.md](docs/OPERATIONS.md) | First-time setup, day-to-day use, rollback, HA pairs, monitoring, troubleshooting |
 | [docs/SECURITY.md](docs/SECURITY.md) | Threat model, what the tool protects and does not, hardening checklist |
-| [docs/TESTING.md](docs/TESTING.md) | The offline, regression and BIG-IP test suites, and what they do not cover |
+| [docs/TESTING.md](docs/TESTING.md) | The offline, regression, sorting-helper and BIG-IP test suites, and what they do not cover |
 | [REVIEW.md](REVIEW.md) | Brief for an independent security and correctness review, and the findings of the first one with their fixes |
 | [CHANGELOG.md](CHANGELOG.md) | Version history |
 
@@ -220,7 +223,7 @@ exits 4 when anything is out of date. See [docs/OPERATIONS.md](docs/OPERATIONS.m
 
 Short list; the full one is in [docs/OPERATIONS.md](docs/OPERATIONS.md#known-limitations).
 
-- **client-ssl profiles only.** server-ssl profiles and other consumers of certificates are not updated.
+- **client-ssl and server-ssl profiles only.** APM, iRules and other consumers of certificates are not updated.
 - **Passphrase-protected private keys are not supported** (the tool refuses them with an explanation).
 - **HA pairs: sync-failover device groups only.** The tool runs config-sync for the group it deploys to and
   confirms it, but only for a group that was In Sync before the run; it never changes a standby directly.

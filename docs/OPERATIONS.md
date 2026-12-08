@@ -200,9 +200,11 @@ An interrupted run that reported nothing worse exits 130.
 
 The configuration lists **profiles**, not virtual servers. `--discover` only reads; `--discover --write-config`
 never changes your configuration: it writes a **new** file (it refuses an existing one) holding your
-configuration unchanged, plus a `[cert:]` and a `[deploy:]` section for each client-ssl profile entry that **no
-deployment covers yet** (an `enabled = no` deployment counts as covered). Those new deployments are written
-`enabled = no`. If nothing is new, it says so and writes no file.
+configuration unchanged, plus a `[cert:]` and a `[deploy:]` section for each certificate used by a client-ssl
+profile entry or a server-ssl profile that **no deployment covers yet** (an `enabled = no` deployment counts as
+covered). Profiles that use the same certificate go into one deployment. Those new deployments are written
+`enabled = no`. If nothing is new, it says so and writes no file. A draft is never read by the tool until you
+rename it (or copy its sections) into the configuration file you use.
 
 | What was added on the BIG-IP | What to do |
 |---|---|
@@ -221,6 +223,33 @@ The draft names new sections so they never clash with yours: if its suggested `[
 already have a section for (it adds `-2` to the name), point the new deployment's `cert =` at your existing
 section and delete the suggested one. `--validate` also refuses a profile that two deployments would both manage. A scheduled `--check` (section 3.2)
 does not notice new profiles; run `--discover` when the BIG-IP's configuration has changed.
+
+### Renaming a profile, and undoing it
+
+`--rename-profile OLD --to NEW --f5 NAME` copies a client-ssl or server-ssl profile to a new name and moves
+every virtual server from the old one to the new one in one tmsh transaction (User guide, section 6.1, shows
+it step by step). Run it against the **active** unit, with `--dry-run` first. It needs no `[deploy:]` section;
+afterwards it prints the configuration lines that still name the old profile.
+
+What it keeps, on the BIG-IP in `<backup_dir_remote>/_profile-renames/<time>/` (default
+`/shared/cert-backups/_profile-renames/`) and a copy on this host in
+`<backup_dir_local>/<bigip>/_profile-renames/<time>/`:
+
+| File | Content |
+|---|---|
+| `old-profile.conf` | the old profile as `tmsh list` printed it, before anything changed |
+| `new-profile.conf` | the new profile, read back after the change |
+| `virtuals` | the virtual servers that were moved, with their profile context (`clientside`/`serverside`) |
+| `undo-<time>.sh` | moves those virtual servers back to the old profile in one transaction, deletes the new profile (only if this run created it) and saves the configuration |
+
+To undo, on the BIG-IP as root: `bash /shared/cert-backups/_profile-renames/<time>/undo-<time>.sh`, then
+synchronise the pair as usual. The old profile is left in place (unused) until you delete it yourself
+(`tmsh delete ltm profile client-ssl OLD`), so undoing is always possible until then. Things it does not
+change, and warns about: profiles whose `defaults-from` is the old profile, and iRules or other objects that
+mention the old name. It refuses an iApp-owned profile (change it through its iApp), a standby unit, and a
+`NEW` that already exists (unless `--force`, which uses that profile as it is if it is of the same kind).
+If the virtual servers using the profile change between the plan and the change, it stops (`CHANGED`) and
+removes the copy it made; run it again.
 
 ---
 
@@ -407,13 +436,16 @@ a record of its own.
 
 | You see | Cause and fix |
 |---|---|
-| `Permission denied (publickey...)` | The BIG-IP did not accept the key. Check in this order: the key is in `/var/ssh/root/authorized_keys`; that file has label `ssh_home_t` (`restorecon -v`); the key type is allowed (`grep PubkeyAcceptedKeyTypes /config/ssh/sshd_config`, use ECDSA); you are offering the right key (`ssh_key`). |
+| `Permission denied (publickey...)` | The BIG-IP did not accept the key. Check in this order: the key is in `/var/ssh/root/authorized_keys` (`/root/.ssh/authorized_keys` is a link to it); that file has label `ssh_home_t` (`restorecon -v`), mode 600 and owner root; the key type is allowed (`grep PubkeyAcceptedKeyTypes /config/ssh/sshd_config`, use ECDSA; the BIG-IP's sshd reads `/config/ssh/sshd_config`, not `/etc/ssh/sshd_config`); you are offering the right key (`ssh_key`). `tail /var/log/secure` on the BIG-IP usually says which. |
 | `... is not a public key file` (from `ssh-keygen -lf` after `ssh-keyscan`) | `ssh-keyscan` got no answer, so there was nothing to fingerprint: wrong address (an example address left in, or an empty variable), or TCP 22 to the management address is blocked. Run `ssh-keyscan -t ecdsa ADDRESS` alone to see. |
 | `Host key verification failed` | The BIG-IP's host key is not in known_hosts (or changed). Pin it (section 1.3). If it **changed unexpectedly**, stop and find out why. |
 | `refusing to use ... writable by group or others` | `chmod 600` the config file. |
 | `the BIG-IP configuration is not fully loaded (phase ..., last load ...)` | The BIG-IP is mid-restart or its config failed to load (for example after a license change). Fix that first. The tool will not change a BIG-IP in that state. |
 | `this BIG-IP is 'standby', not active` | Deploy to the active unit, or set `allow_standby = yes`. |
 | `profile '...' does not exist on the BIG-IP` | Wrong name or partition; `--discover --f5 NAME` lists what exists. |
+| `server-ssl profile '...' has no certificate and key of its own` | The server-ssl profile uses `cert none`/`key none`, so there is nothing to replace. Remove it from `server_profile`, or give it a certificate once by hand if it should have one. |
+| `/etc/ssh/ssh_config line N: Unsupported Match attribute` or `Bad configuration option`, and every `ssh` from this host fails | Server settings (for example the SFTP block from SETUP.md section 4.3) were put in **`/etc/ssh/ssh_config`** (the client's settings) instead of **`/etc/ssh/sshd_config`** (the server's; note the **d**). Remove them from `ssh_config` (`ssh -G HOST >/dev/null` checks it), and put them in `sshd_config` only if this host accepts SFTP uploads. On desktop distributions (Zorin, Ubuntu Desktop) the SSH server may not be installed at all: `sudo apt install openssh-server`; its service is `ssh`. |
+| A device group shown as `(status unknown)` in `--discover` | The tool could not read that group's status from `tmsh show cm sync-status`. Reported on 17.5.1 while a pair was disconnected. Check it yourself with `tmsh show cm sync-status`; a deployment still refuses to sync a group that is not In Sync. Please report the output of `tmsh -q show cm sync-status field-fmt` if you see this on a connected pair. |
 | `inherits its certificate from its parent profile` | Update the parent profile, or set `inherit-certkeychain false` on this one. |
 | `has N cert-key-chain entries ... name the entry explicitly` | Use `profile = NAME:ENTRY`. |
 | `the private key does not match the certificate` | The files are from different issuances; check the `cert` and `key` paths. |
@@ -442,8 +474,9 @@ Run with `--dry-run` first; it reads everything a deploy would and prints the pl
 
 ## Known limitations
 
-- **client-ssl profiles only.** `server-ssl` profiles, APM, iRules that reference certificates by name, and
-  other consumers are not updated. The optional fixed-name objects exist for those.
+- **client-ssl and server-ssl profiles only** (server-ssl since 2.4.0, `server_profile =`). APM, iRules that
+  reference certificates by name, and other consumers are not updated. The optional fixed-name objects exist
+  for those.
 - **Private keys must be unencrypted.** Encrypted keys are refused.
 - **HA pairs** (section 5): config-sync is run only for a sync-failover device group that was In Sync before
   the run, and confirmed by the members' commits. Other HA designs (sync-only groups, several sync-failover
@@ -461,8 +494,9 @@ Run with `--dry-run` first; it reads everything a deploy would and prints the pl
 - **Fixed-name objects are overwritten in place** (not atomic), by design and only when requested. They
   are read back afterwards; a failed or partial overwrite fails the deployment and is rolled back.
 - **Tested on BIG-IP 17.1.3.4 VE**, standalone and as an active/standby pair (manual sync, including a
-  failover). Other versions, hardware platforms, auto-sync device groups and the "configuration not loaded"
-  refusal are untested; see [TESTING.md](TESTING.md).
+  failover). It has also been used in the field on 17.5.1 on an F5OS rSeries tenant. Other versions, hardware
+  platforms, auto-sync device groups and the "configuration not loaded" refusal are untested; see
+  [TESTING.md](TESTING.md).
 - **Chain verification needs OpenSSL 1.1.0 or newer** on the host running the tool. With 1.0.x it is skipped (with
   a warning, or refused under `chain_check = fail`).
 - **Root SSH to the BIG-IP is required** (it must read `/config/filestore` for backups).

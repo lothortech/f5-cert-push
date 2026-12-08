@@ -82,6 +82,36 @@ profile = /Part/c
 profile = /Part/d:e2
 "
 
+accept "server_profile: plain and partition-qualified" "${BASE_CONF}profile = www
+server_profile = www-serverssl
+server_profile = /Part/back-ssl
+"
+accept "verify_from in [defaults]" "[defaults]
+verify_from = f5
+${BASE_CONF}"
+reject "server_profile with an entry" "${BASE_CONF}server_profile = back:e1
+"                                                   "a server-ssl profile has no entries"
+reject "server_profile with a space" "${BASE_CONF}server_profile = a b
+"                                                   "invalid server_profile"
+reject "server_profile listed twice" "${BASE_CONF}server_profile = back
+server_profile = back
+"                                                   "listed more than once"
+reject "server_profile in two deployments" "${BASE_CONF}server_profile = back
+[deploy:e]
+f5 = a
+cert = c
+server_profile = /Common/back
+"                                                   "already managed by deployment"
+reject "a name as both profile and server_profile" "${BASE_CONF}profile = same
+server_profile = same
+"                                                   "listed as both profile"
+t_case "--list shows server-ssl profiles"
+cfg "${BASE_CONF}profile = www
+server_profile = www-serverssl
+"
+run "$BIN" --config "$CF" --list; expect_rc 0 "--list with server_profile exits 0"
+expect_has "server-ssl" "--list shows the server-ssl line"; expect_has "www-serverssl" "--list names the server-ssl profile"
+
 #######################################################################
 echo "== configuration: structural errors"
 #######################################################################

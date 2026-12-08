@@ -1,6 +1,6 @@
 # Testing
 
-There are four suites in `tests/`: three that need no BIG-IP, and one that runs against a lab BIG-IP (or HA
+There are six suites in `tests/`: five that need no BIG-IP (one of them runs the BIG-IP suite against an emulated BIG-IP), and one that runs against a lab BIG-IP (or HA
 pair). Together they are the evidence that the tool behaves as documented. **Run all of them after any change
 to the scripts.**
 
@@ -9,6 +9,8 @@ to the scripts.**
 | `tests/offline.sh` | Linux, bash, openssl; **no BIG-IP** | No (works in a temp dir) | Configuration parsing and validation, injection attempts, selection, certificate validation |
 | `tests/install.sh` | Linux, bash, openssl; **no BIG-IP** | No (works in a temp dir) | `f5-cert-install.sh`: READY handling, validation and rejection, symlink refusal, atomic install, retention, push retry, locking |
 | `tests/regress.sh` | Linux, bash, openssl; **no BIG-IP**; root for one case | No (works in a temp dir) | A regression test for every finding of the three independent reviews (R1-R13 and observations of 2.0.0; B1-B10 of 2.1.0; F1-F5 of 2.1.1), against a local stand-in for the BIG-IP |
+| `tests/sort.sh` | Linux, bash, openssl; **no BIG-IP** | No (works in a temp dir) | `f5-cert-sort.sh`: recognising and sorting certificate files by content, chain building, refusals, `--replace` |
+| `tests/sim.sh` | Linux, bash, openssl, python3; **no BIG-IP** | No (an emulated BIG-IP in a temp dir) | `tests/f5.sh`, unchanged, against an emulated standalone unit and HA pair |
 | `tests/f5.sh` | Linux, SSH access to a **lab BIG-IP** | **Yes**: creates and removes `zzz-*` objects | Real deployments, rollback, retention, locking, interruption, partitions, SSH trust |
 
 `tests/lib.sh` holds shared helpers, including a small **test PKI** (root, intermediate, RSA and ECDSA leaves,
@@ -62,11 +64,66 @@ Run as root with `setpriv` available, one case also checks the upload wrapper's 
 unprivileged uploader (uid 65534) tries to rename the upload folder, plant a `FAILED` symlink before a rejection,
 and replace root's `FAILED`; all three must fail.
 
+The cases `i1`-`i12` (2.4.0) cover server-ssl profiles and the profile rename against the stand-in: selecting
+server-ssl targets (and refusing one with no certificate, a passphrase, a missing profile or a hostile name),
+their backup and restore in the same transaction as the client-ssl entries, the one-transaction switch, strict
+parsing of their backup inventory lines, the bindings check, both forms of the device-group sync status,
+`--discover` output and the draft configuration (profiles grouped by certificate, sections named after
+profiles, `server_profile` lines, three active `verify` lines), and `--rename-profile`: reading the profile, the
+verified copy, the one-transaction move and the undo script, nothing changed when the virtual servers are not
+the planned ones, the copy removed when the move fails, and the command-line refusals.
+
+## Running the sorting-helper suite
+
+```bash
+tests/sort.sh
+```
+
+Builds a throw-away CA (root, intermediate, a second intermediate, leaf certificates with RSA and ECDSA keys)
+and feeds `f5-cert-sort.sh` the kinds of files people are sent: PEM files with misleading names and extensions,
+CRLF line endings, bundles in the wrong order, the root included, DER certificates and keys, PKCS#7 in PEM and
+DER, a PKCS#12 file renamed to `.bin`, several certificates with only one matching key, an expired leaf, a
+missing intermediate, an encrypted key, a key that matches nothing. Each case checks what is written (or that
+nothing is), the order of `chain.pem`, the file modes, `--replace` and its backup folder, `--dry-run`,
+`--ready`, `--include-root`, `--allow-no-chain`, and that no scratch directory is left behind. PKCS#12 with a
+password needs a terminal, so the suite checks only that it is recognised and refused without one; the
+interactive path was tested by hand (`script -qec`), including a wrong password.
+
+## Running the BIG-IP suite against an emulated BIG-IP
+
+```bash
+tests/sim.sh                 # a standalone unit, then an HA pair (about 25 minutes)
+tests/sim.sh pair            # one of them
+F5_TEST_ONLY="s24 s25" tests/sim.sh single
+SIM_VERSION=17.5.1 SIM_QUOTED=1 tests/sim.sh pair   # the quoted sync-status details seen on 17.5
+```
+
+Runs the BIG-IP suite below, unchanged, against **an emulated BIG-IP** on this machine: no device, no network,
+no root. `tests/sim/fake-tmsh.py` models what the tool and the suite use (client-ssl and server-ssl profiles,
+virtual servers, iRules, certificate and key objects with a file store, transactions, `load sys config merge`,
+save, device groups, config-sync with commit ids and sync status, failover) and the BIG-IP's own refusals (a
+key that does not match its certificate, an object still in use, two entries of one key type, a missing
+reference). `openssl s_client` to a virtual server address returns the certificate its client-ssl profile
+presents, so the `verify` checks run too. `tests/sim/client-bin/ssh` stands in for the network: a command "on
+the BIG-IP" runs here, with `/config`, `/shared`, `/var/run` and `/var/tmp` mapped into the emulated unit's
+directory (and back, in what it prints). Scenario s16 (host-key pinning and key authentication) is skipped:
+the stand-in has neither. `SIM_KEEP=1` keeps the emulated units' state for inspection.
+
+It is a model written from the BIG-IP's behaviour, not a BIG-IP: use it to test changes quickly and when no lab
+device is available, and run the real suite before a release. Every scenario that passed on the lab pair
+(s1-s23, p1-p9) also passes against the emulator, which is the check that the model is faithful.
+
 ## Running the BIG-IP suite
 
-> **Use a lab device.** The suite creates client-ssl profiles, two virtual servers, certificates and keys,
+> **Use a lab device.** The suite creates client-ssl and server-ssl profiles, three virtual servers (the third on
+> port 8443 of the first test address), certificates and keys,
 > one partition and backup directories, all named `zzz-*`, and removes them afterwards (even after a failure).
 > It does not touch anything else, but it does change the device while it runs.
+>
+> The suite (like the tool) works in LTM only. On a unit that also runs GTM/BIG-IP DNS with
+> `virtual-server-discovery enabled`, GTM may add the test virtual servers (`zzz-vs*`) to its server object
+> on its own and keep them after the suite deletes them; the suite leaves GTM alone, so remove those entries
+> by hand if you want them gone.
 
 Requirements on the BIG-IP: SSH key login for root; two **unused** IP addresses in a subnet the BIG-IP has a
 self IP in (used as test virtual-server addresses on port 443; they are probed from the BIG-IP itself).
@@ -79,6 +136,7 @@ export F5_TEST_VS_A=10.1.10.77        # optional; these are the defaults
 export F5_TEST_VS_B=10.1.10.78
 tests/f5.sh                            # about 20-40 minutes
 F5_TEST_ONLY="s2 s9" tests/f5.sh       # just some scenarios
+F5_TEST_SKIP="s16" tests/f5.sh         # all but some
 ```
 
 The suite refuses to start without `F5_TEST_CONFIRM=yes`. It needs `ssh-keyscan` (to pin the host key for its
@@ -108,8 +166,31 @@ own connections) and pins nothing outside its temporary directory.
 | **s19** local verification | `verify_from = local` against a local TLS server: match passes, mismatch rolls back |
 | **s21** lost reply | The reply to the profile switch is dropped **after the BIG-IP committed it** (an `ssh` stand-in discards it): the outcome is read back from the BIG-IP and the deployment completes correctly |
 | **s22** lock taken over | Another "host" takes the BIG-IP lock in the middle of a run: the run is fenced at its next step, changes nothing, fails with exit 1, and does not remove the new owner's lock |
-| **p1-p9** HA pair (only with `F5_TEST_PEER_HOST`) | p1 `--discover` of both units shows the device group, sync status and virtual servers, and `--write-config` writes a valid draft (both units in one deployment, entries named, verify lines); p2 deploy to the active unit (standby listed first): synced, confirmed, standby `IN_SYNC` with the same objects, saved on the standby, no locks left; re-run is `UPTODATE` + `IN_SYNC`; p3 a pending unsynchronised change refuses the deploy with nothing changed and no backup; p4 a failed verification rolls back and leaves the pair In Sync on the old certificate; p5 `--rollback` restores and synchronises; p6 `sync = no` leaves the standby alone and says so; p7 after a **failover** the same file deploys to the new active unit; p8 `SIGTERM` during the switch: rolled back and the pair left In Sync; p9 nine bad certificates (expired, not yet valid, within `min_days_valid`, key from another certificate, chain from another CA, passphrase-protected key, truncated file, certificate and chain in `cert`, empty key) are each refused with the reason, nothing changed on either unit, no backup, pair still In Sync; then a good certificate deploys, syncs (`IN_SYNC`) and is served |
+| **p1-p10** HA pair (only with `F5_TEST_PEER_HOST`) | p1 `--discover` of both units shows the device group, sync status and virtual servers, and `--write-config` writes a valid draft (both units in one deployment, entries named, verify lines); p2 deploy to the active unit (standby listed first): synced, confirmed, standby `IN_SYNC` with the same objects, saved on the standby, no locks left; re-run is `UPTODATE` + `IN_SYNC`; p3 a pending unsynchronised change refuses the deploy with nothing changed and no backup; p4 a failed verification rolls back and leaves the pair In Sync on the old certificate; p5 `--rollback` restores and synchronises; p6 `sync = no` leaves the standby alone and says so; p7 after a **failover** the same file deploys to the new active unit; p8 `SIGTERM` during the switch: rolled back and the pair left In Sync; p9 nine bad certificates (expired, not yet valid, within `min_days_valid`, key from another certificate, chain from another CA, passphrase-protected key, truncated file, certificate and chain in `cert`, empty key) are each refused with the reason, nothing changed on either unit, no backup, pair still In Sync; then a good certificate deploys, syncs (`IN_SYNC`) and is served; p10 (2.4.0) a server-ssl profile is deployed and synchronised (the standby uses the same object), `--rename-profile` is refused on the standby with the pair left In Sync, runs on the active unit, prints the sync command, and the standby has the new profile after the sync |
 | **s23** signal during the switch | `SIGTERM` arrives while the profile switch is running on the BIG-IP: the switch finishes, then the run rolls back and verifies (exit 3); both profiles and the virtual server are back on the previous certificate |
+| **s24** server-ssl (2.4.0) | A server-ssl profile in the same deployment as a client-ssl one: `--check` and `--dry-run` name it and change nothing; the deploy switches both in one transaction to the same new objects; the backup inventory lists it; a re-run is `UPTODATE`; `--rollback` and a failed verification both put it back; a server-ssl profile with no certificate of its own, and a missing one, are refused with nothing changed |
+| **s25** rename a client-ssl profile (2.4.0) | `--rename-profile` of a date-named profile used by a virtual server (with a server-ssl profile beside it, and a child profile): the dry run lists the virtual server and warns about the child, and changes nothing; the rename makes a copy with the same certificate and settings, moves the virtual server (context kept), keeps the old profile, saves, prints the configuration line to change, and keeps `old-profile.conf` and the undo script on the BIG-IP and here; a second rename to the same name is refused; the undo script moves the virtual server back and deletes the copy; a missing profile and another partition are refused |
+| **s26** rename a server-ssl profile (2.4.0) | The same for a server-ssl profile (context `serverside` kept); a deployment then uses the new name and leaves the old profile alone |
+| **s27** discovery of server-ssl (2.4.0) | `--discover` lists a server-ssl profile that has a certificate, counts those without; the draft puts it in the same deployment as the client-ssl profile on the same certificate, leaves out the one without a certificate, says to rename the draft, and is a valid configuration |
+
+## Results for 2.4.0
+
+| Suite | Where | Result |
+|---|---|---|
+| `f5.sh` (BIG-IP suite), every scenario s1-s27 and p1-p10 | webserver-101, as root, against the lab pair (f5a active, f5b standby, BIG-IP 17.1.3.4 VE) | 484 passed, 0 failed, 0 skipped; afterwards both units In Sync, no `zzz-*` LTM objects, backups, staging or locks, and the real profile untouched |
+| `f5.sh` new scenarios only (`F5_TEST_ONLY="s24 s25 s26 s27 p10"`) | the same | 81 passed |
+| `offline.sh` | webserver-101 (Ubuntu 22.04, bash 5.1, OpenSSL 3.0.2) | 251 passed |
+| `regress.sh` | webserver-101 | 84 passed, 1 skipped |
+| `install.sh` | webserver-101 | 154 passed |
+| `sort.sh` | webserver-101 | 62 passed |
+| `sim.sh single` (emulated 17.1.3.4, every scenario but s16) | webserver-101 | 337 passed |
+| `sim.sh pair` (emulated 17.1.3.4 pair, every scenario but s16, p1-p10) | webserver-101 | 475 passed |
+| `sim.sh pair` with `SIM_VERSION=17.5.1 SIM_QUOTED=1` | webserver-101 | 475 passed (after `group_status` in `f5.sh` was taught the quoted form; the tool itself needed no change) |
+| `shellcheck -S warning` | webserver-101 | no new warnings; `f5-cert-sort.sh` and the emulator scripts clean |
+| `tools/check-docs.py` | Windows, Python 3 | OK |
+
+The lab pair's licence had lapsed during development, so the new scenarios were written and first run against
+the emulator; the live runs above came after the licence was renewed.
 
 ## Results for 2.3.1
 
@@ -277,12 +358,12 @@ Stated plainly so you can decide how much to trust them:
 - **Device groups with auto-sync enabled**, sync-only groups, and pairs of more than two units. The HA tests
   (p1-p9) use a two-unit sync-failover group with **manual** sync.
 - **BIG-IP versions other than 17.1.3.4**, hardware appliances, VIPRION/vCMP and F5OS (rSeries, VELOS)
-  tenants. Only the virtual edition (VE) was tested.
+  tenants. Only the virtual edition (VE) was tested. (A customer has used it on 17.5.1 on an rSeries tenant,
+  outside these suites.)
 - **Host operating systems other than Ubuntu 22.04 and 24.04** for the full suites (the offline and
   regression suites also ran on the BIG-IP's own CentOS-based shell, bash 4.2, OpenSSL 1.0.2).
 - **Chain verification on OpenSSL older than 1.1.0** (deliberately skipped there; see above).
 - **Profiles with a key passphrase** (refused by design; the detection path is not tested against a device).
-- **`server-ssl` profiles** (not supported).
 - **A very large number of profiles or objects**, or a slow WAN link to the BIG-IP.
 - **Concurrent human changes** to the same profiles during a run.
 - **Power loss or `kill -9` mid-run.** Cleanup cannot run; the recovery (stale lock removal, staging sweep) is

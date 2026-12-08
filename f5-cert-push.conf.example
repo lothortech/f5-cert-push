@@ -178,13 +178,18 @@ key       = /etc/pki/partner/privkey.pem
 #                                      hold both an RSA and an ECDSA entry)
 #              /Partition/NAME[:ENTRY] a profile in another partition
 #            Run  --discover --f5 NAME  to list what exists.
-#            Omit 'profile' entirely to just overwrite the fixed-name objects
-#            (no profile is touched).
+#            Omit 'profile' (and 'server_profile') entirely to just overwrite the
+#            fixed-name objects (no profile is touched).
+#   server_profile  a server-ssl profile to give the same certificate, in the
+#            same step as the client-ssl profiles; repeat for several.
+#            NAME or /Partition/NAME (a server-ssl profile has no entries). It
+#            must already have a certificate and key of its own.
 #   verify   after the change, connect here and confirm the new certificate is
 #            served. HOST:PORT, optionally followed by an SNI name. Repeat for
 #            several. Omit to skip the check.
 #   verify_from  f5 (probe from the BIG-IP itself, default) or local (from the
-#            machine running this script; use for addresses you can reach directly)
+#            machine running this script; use for addresses you can reach directly).
+#            May also be set once in [defaults].
 #   env      a label, so you can run everything for one environment: --env prod
 #   enabled  yes/no; a disabled deployment is skipped even with --all
 
@@ -196,6 +201,8 @@ cert = wildcard
 profile = www-clientssl
 profile = api-clientssl
 profile = /Common/legacy-clientssl
+# The BIG-IP also presents this certificate to the servers behind it:
+server_profile = www-serverssl
 verify = 10.1.10.10:443 www.example.com
 verify = 10.1.10.11:443
 verify_from = f5

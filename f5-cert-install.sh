@@ -71,7 +71,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.3.1"
+readonly VERSION="2.4.0"
 readonly PROG="f5-cert-install"
 
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) )); then

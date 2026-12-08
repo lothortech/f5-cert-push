@@ -1,5 +1,81 @@
 # Changelog
 
+## 2.4.0
+
+From a customer installation (BIG-IP 17.5.1 on an F5OS rSeries tenant, a profile named after the date it was
+made, a server-ssl profile on the same certificate, and certificate files under their CA's names), and the
+helper commands written by hand during it, now part of the tool.
+
+### New
+- **Server-ssl profiles.** `server_profile = NAME` (repeatable, `/Partition/NAME` allowed) in a `[deploy:]`
+  section gives a server-ssl profile the same certificate. It is switched in the **same transaction** as the
+  client-ssl profiles, and is part of the backup, `--check`, the checks after the change, the automatic and the
+  manual rollback, and the restore script. A server-ssl profile with no certificate or key of its own, or with
+  a key passphrase, is refused before anything changes. `--list` and `--dry-run` show it. The configuration
+  refuses a name listed both as `profile` and `server_profile`, and the same server-ssl profile in two
+  deployments for one BIG-IP.
+- **`--rename-profile OLD --to NEW --f5 NAME`**: copies a client-ssl or server-ssl profile with every setting
+  (`tmsh load sys config merge`, checked with `verify` first), moves **every** virtual server from the old
+  profile to the new one in **one** transaction, saves, reads it all back, and keeps the old profile (unused).
+  Before changing anything it saves the old profile, the list of virtual servers and an **undo script** on the
+  BIG-IP (`<backup_dir_remote>/_profile-renames/<time>/`) and copies them here. `--dry-run` shows the copy
+  (passphrases hidden) and the transaction. It refuses a standby unit, an iApp-owned profile and an existing
+  new name (`--force` uses an existing one of the same kind as it is), stops without a change if the virtual
+  servers using the profile changed since they were read (and removes its copy if the move fails), and warns
+  about child profiles (`defaults-from`) and iRules that mention the old name. Afterwards it prints the
+  configuration lines to change, the config-sync command, the undo command and how to delete the old profile.
+- **`f5-cert-sort.sh`**: turns the files a CA or a colleague sends, under any names, into `cert.pem`,
+  `chain.pem` and `privkey.pem` in `~/f5-cert-push/certs/incoming/<name>/` (or `--dest`). It reads PEM (also
+  CRLF), DER, bundles, PKCS#7 (PEM or DER) and PKCS#12 (password asked on the terminal, `-legacy` retried),
+  picks the certificate that matches the key, builds the chain by issuer and signature, leaves the root out,
+  and checks the result; it writes nothing if there is no key, the key does not match, an intermediate is
+  missing, the key is encrypted or the certificate has expired. `--replace` keeps the old files in
+  `~/f5-cert-push/certs/previous/<name>-<time>/`; `--ready` creates `READY` for an `f5-cert-install.sh`
+  upload folder; `--dry-run`, `--include-root`, `--allow-no-chain`. Files 0600, new folders 0700.
+
+### Changed
+- **`--discover`** also lists the server-ssl profiles that have a certificate of their own, with their virtual
+  servers, says how many have none, and counts server-ssl use in "certificates not used by any profile".
+- **`--discover --write-config`** drafts one deployment per **certificate** (profiles that share one are
+  grouped; server-ssl profiles become `server_profile =` lines), names the `[cert:]` section and its
+  `object_prefix` after the first profile, writes the file paths as `certs/incoming/<name>/` next to the draft,
+  and writes at most three active `verify` lines (the rest as comments). Its header and closing message say to
+  rename the draft to the configuration file: a draft under its own name is never read.
+- `verify_from` can be set once in `[defaults]`.
+- Device-group sync status is also read when `field-fmt` quotes it, or from the plain `show cm sync-status`
+  listing, so a group is less often shown as "(status unknown)".
+- `f5-cert-install.sh` and the lab scripts: version 2.4.0 only.
+
+### Documentation
+- User guide: `f5-cert-sort.sh` (5.2), copying an existing certificate off the BIG-IP, `server_profile`, the
+  draft-to-configuration step, renaming a date-named profile (6.1); paths under `certs/incoming/`.
+- Configuration reference: `server_profile` and a "Server-ssl profiles" section; `verify_from` in `[defaults]`.
+- Operations guide: renaming a profile and undoing it, the `_profile-renames` folder; troubleshooting rows for
+  a server-ssl profile without a certificate, server settings put in `/etc/ssh/ssh_config` instead of
+  `sshd_config`, and a "(status unknown)" device group; where the BIG-IP's sshd configuration really is.
+- Setup guide: `sshd_config` versus `ssh_config` (and desktop distributions with no SSH server), debugging a
+  refused key on the BIG-IP (`/var/log/secure`, a debug sshd), F5OS tenants; `f5-cert-sort.sh` installed with
+  the tool. Manual-upload guide: sorting files before upload, or into the folder with `--ready`.
+- Testing: the new `tests/sort.sh` suite and the `regress.sh` cases `i1`-`i12`.
+
+### Tests
+- **`tests/sim.sh`: the BIG-IP suite against an emulated BIG-IP.** `tests/sim/fake-tmsh.py` models the parts of
+  a BIG-IP the tool and `tests/f5.sh` use (profiles, virtual servers, certificate objects and their file store,
+  transactions, config merge, device groups, config-sync, failover, and `s_client` to a virtual server), with
+  the BIG-IP's own refusals; an `ssh` stand-in runs the commands "on the BIG-IP" locally. Every scenario that
+  passed on the lab pair passes against it (s16, SSH trust, is skipped). No device, network or root needed.
+- `tests/f5.sh`: new scenarios s24 (server-ssl deploy, check, rollback, refusals), s25 and s26
+  (`--rename-profile` of a client-ssl and a server-ssl profile, dry run, undo script, refusals), s27
+  (discovery and draft with server-ssl) and p10 (server-ssl and rename on a pair); `F5_TEST_SKIP`; server-ssl
+  profiles removed by its cleanup; p1 checks the suite's own virtual server instead of one of the lab's.
+- Results: the full BIG-IP suite passed on the lab pair (484 checks, s1-s27 and p1-p10), and every suite
+  without a BIG-IP passed; see the testing guide.
+
+### Known issue
+- On 17.5.1, `--discover` was seen to show a device group as "(status unknown)" while the pair was
+  disconnected. The parsing is more tolerant now, but the cause is not confirmed; the safety checks are not
+  affected (a deployment still refuses to sync a group that does not report In Sync).
+
 ## 2.3.1
 
 From running the complete lab as written on 2.3.0, and a second adversarial review of the scripts and the

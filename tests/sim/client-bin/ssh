@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# ssh stand-in for tests/sim.sh: runs the remote command on an emulated BIG-IP (a
+# directory under SIM_ROOT), with the BIG-IP's paths moved into that directory and
+# tmsh/openssl replaced by the emulator (tests/sim/dev-bin).
+set -u
+ctl=0
+while (( $# )); do
+  case "$1" in
+    -O) ctl=1; shift 2 ;;
+    -o|-i|-p|-l|-F|-E|-c|-m|-b|-J|-L|-R|-D|-W|-S) shift 2 ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+host="${1#*@}"; shift
+(( ctl )) && exit 0
+dev="$(cat "${SIM_ROOT}/hosts/${host}" 2>/dev/null)" \
+  || { echo "ssh: connect to host ${host} port 22: Connection refused" >&2; exit 255; }
+if [[ -e "${dev}/down" ]]; then echo "ssh: connect to host ${host} port 22: Connection timed out" >&2; exit 255; fi
+rw() { sed -e "s#/config/#${dev}/config/#g" -e "s#/var/run/#${dev}/run/#g" -e "s#/var/tmp#${dev}/vartmp#g" -e "s#/shared/#${dev}/shared/#g"; }
+# ... and back, in everything the unit prints: the tool sees the BIG-IP's own paths.
+unrw() { sed -e "s#${dev}/config/#/config/#g" -e "s#${dev}/run/#/var/run/#g" -e "s#${dev}/vartmp#/var/tmp#g" -e "s#${dev}/shared/#/shared/#g"; }
+cmd="$(printf '%s' "$*" | rw)"
+cd "${dev}/home" || exit 255
+export SIM_DEV="$dev" PATH="${SIM_DEVBIN}:${PATH}"
+errf="$(mktemp)"
+case "$cmd" in
+  *"bash -s"*) rw | bash -c "$cmd" 2>"$errf" | unrw; rc=${PIPESTATUS[1]} ;;
+  *) bash -c "$cmd" 2>"$errf" | unrw; rc=${PIPESTATUS[0]} ;;
+esac
+unrw <"$errf" >&2; rm -f "$errf"
+exit "$rc"

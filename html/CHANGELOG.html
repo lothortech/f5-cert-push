@@ -29,6 +29,85 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="240">2.4.0</h2>
+<p>From a customer installation (BIG-IP 17.5.1 on an F5OS rSeries tenant, a profile named after the date it was
+made, a server-ssl profile on the same certificate, and certificate files under their CA's names), and the
+helper commands written by hand during it, now part of the tool.</p>
+<h3 id="new">New</h3>
+<ul>
+<li><strong>Server-ssl profiles.</strong> <code>server_profile = NAME</code> (repeatable, <code>/Partition/NAME</code> allowed) in a <code>[deploy:]</code>
+  section gives a server-ssl profile the same certificate. It is switched in the <strong>same transaction</strong> as the
+  client-ssl profiles, and is part of the backup, <code>--check</code>, the checks after the change, the automatic and the
+  manual rollback, and the restore script. A server-ssl profile with no certificate or key of its own, or with
+  a key passphrase, is refused before anything changes. <code>--list</code> and <code>--dry-run</code> show it. The configuration
+  refuses a name listed both as <code>profile</code> and <code>server_profile</code>, and the same server-ssl profile in two
+  deployments for one BIG-IP.</li>
+<li><strong><code>--rename-profile OLD --to NEW --f5 NAME</code></strong>: copies a client-ssl or server-ssl profile with every setting
+  (<code>tmsh load sys config merge</code>, checked with <code>verify</code> first), moves <strong>every</strong> virtual server from the old
+  profile to the new one in <strong>one</strong> transaction, saves, reads it all back, and keeps the old profile (unused).
+  Before changing anything it saves the old profile, the list of virtual servers and an <strong>undo script</strong> on the
+  BIG-IP (<code>&lt;backup_dir_remote&gt;/_profile-renames/&lt;time&gt;/</code>) and copies them here. <code>--dry-run</code> shows the copy
+  (passphrases hidden) and the transaction. It refuses a standby unit, an iApp-owned profile and an existing
+  new name (<code>--force</code> uses an existing one of the same kind as it is), stops without a change if the virtual
+  servers using the profile changed since they were read (and removes its copy if the move fails), and warns
+  about child profiles (<code>defaults-from</code>) and iRules that mention the old name. Afterwards it prints the
+  configuration lines to change, the config-sync command, the undo command and how to delete the old profile.</li>
+<li><strong><code>f5-cert-sort.sh</code></strong>: turns the files a CA or a colleague sends, under any names, into <code>cert.pem</code>,
+  <code>chain.pem</code> and <code>privkey.pem</code> in <code>~/f5-cert-push/certs/incoming/&lt;name&gt;/</code> (or <code>--dest</code>). It reads PEM (also
+  CRLF), DER, bundles, PKCS#7 (PEM or DER) and PKCS#12 (password asked on the terminal, <code>-legacy</code> retried),
+  picks the certificate that matches the key, builds the chain by issuer and signature, leaves the root out,
+  and checks the result; it writes nothing if there is no key, the key does not match, an intermediate is
+  missing, the key is encrypted or the certificate has expired. <code>--replace</code> keeps the old files in
+  <code>~/f5-cert-push/certs/previous/&lt;name&gt;-&lt;time&gt;/</code>; <code>--ready</code> creates <code>READY</code> for an <code>f5-cert-install.sh</code>
+  upload folder; <code>--dry-run</code>, <code>--include-root</code>, <code>--allow-no-chain</code>. Files 0600, new folders 0700.</li>
+</ul>
+<h3 id="changed">Changed</h3>
+<ul>
+<li><strong><code>--discover</code></strong> also lists the server-ssl profiles that have a certificate of their own, with their virtual
+  servers, says how many have none, and counts server-ssl use in "certificates not used by any profile".</li>
+<li><strong><code>--discover --write-config</code></strong> drafts one deployment per <strong>certificate</strong> (profiles that share one are
+  grouped; server-ssl profiles become <code>server_profile =</code> lines), names the <code>[cert:]</code> section and its
+  <code>object_prefix</code> after the first profile, writes the file paths as <code>certs/incoming/&lt;name&gt;/</code> next to the draft,
+  and writes at most three active <code>verify</code> lines (the rest as comments). Its header and closing message say to
+  rename the draft to the configuration file: a draft under its own name is never read.</li>
+<li><code>verify_from</code> can be set once in <code>[defaults]</code>.</li>
+<li>Device-group sync status is also read when <code>field-fmt</code> quotes it, or from the plain <code>show cm sync-status</code>
+  listing, so a group is less often shown as "(status unknown)".</li>
+<li><code>f5-cert-install.sh</code> and the lab scripts: version 2.4.0 only.</li>
+</ul>
+<h3 id="documentation">Documentation</h3>
+<ul>
+<li>User guide: <code>f5-cert-sort.sh</code> (5.2), copying an existing certificate off the BIG-IP, <code>server_profile</code>, the
+  draft-to-configuration step, renaming a date-named profile (6.1); paths under <code>certs/incoming/</code>.</li>
+<li>Configuration reference: <code>server_profile</code> and a "Server-ssl profiles" section; <code>verify_from</code> in <code>[defaults]</code>.</li>
+<li>Operations guide: renaming a profile and undoing it, the <code>_profile-renames</code> folder; troubleshooting rows for
+  a server-ssl profile without a certificate, server settings put in <code>/etc/ssh/ssh_config</code> instead of
+  <code>sshd_config</code>, and a "(status unknown)" device group; where the BIG-IP's sshd configuration really is.</li>
+<li>Setup guide: <code>sshd_config</code> versus <code>ssh_config</code> (and desktop distributions with no SSH server), debugging a
+  refused key on the BIG-IP (<code>/var/log/secure</code>, a debug sshd), F5OS tenants; <code>f5-cert-sort.sh</code> installed with
+  the tool. Manual-upload guide: sorting files before upload, or into the folder with <code>--ready</code>.</li>
+<li>Testing: the new <code>tests/sort.sh</code> suite and the <code>regress.sh</code> cases <code>i1</code>-<code>i12</code>.</li>
+</ul>
+<h3 id="tests">Tests</h3>
+<ul>
+<li><strong><code>tests/sim.sh</code>: the BIG-IP suite against an emulated BIG-IP.</strong> <code>tests/sim/fake-tmsh.py</code> models the parts of
+  a BIG-IP the tool and <code>tests/f5.sh</code> use (profiles, virtual servers, certificate objects and their file store,
+  transactions, config merge, device groups, config-sync, failover, and <code>s_client</code> to a virtual server), with
+  the BIG-IP's own refusals; an <code>ssh</code> stand-in runs the commands "on the BIG-IP" locally. Every scenario that
+  passed on the lab pair passes against it (s16, SSH trust, is skipped). No device, network or root needed.</li>
+<li><code>tests/f5.sh</code>: new scenarios s24 (server-ssl deploy, check, rollback, refusals), s25 and s26
+  (<code>--rename-profile</code> of a client-ssl and a server-ssl profile, dry run, undo script, refusals), s27
+  (discovery and draft with server-ssl) and p10 (server-ssl and rename on a pair); <code>F5_TEST_SKIP</code>; server-ssl
+  profiles removed by its cleanup; p1 checks the suite's own virtual server instead of one of the lab's.</li>
+<li>Results: the full BIG-IP suite passed on the lab pair (484 checks, s1-s27 and p1-p10), and every suite
+  without a BIG-IP passed; see the testing guide.</li>
+</ul>
+<h3 id="known-issue">Known issue</h3>
+<ul>
+<li>On 17.5.1, <code>--discover</code> was seen to show a device group as "(status unknown)" while the pair was
+  disconnected. The parsing is more tolerant now, but the cause is not confirmed; the safety checks are not
+  affected (a deployment still refuses to sync a group that does not report In Sync).</li>
+</ul>
 <h2 id="231">2.3.1</h2>
 <p>From running the complete lab as written on 2.3.0, and a second adversarial review of the scripts and the
 documentation.</p>
@@ -51,7 +130,7 @@ documentation.</p>
   <code>ssh-keygen -R</code> reports.</li>
 <li><code>build-lab.sh</code> code tidy-ups (<code>printf</code> formats), no change in behaviour.</li>
 </ul>
-<h3 id="documentation">Documentation</h3>
+<h3 id="documentation_1">Documentation</h3>
 <ul>
 <li><strong>README: the certbot hook example had a comment line above <code>#!/usr/bin/env bash</code></strong>, so the copied file had no
   valid interpreter line. The <code>#!</code> line is now first.</li>
@@ -66,7 +145,7 @@ documentation.</p>
 <p>The first release for customers. <code>f5-cert-push.sh</code> and <code>f5-cert-install.sh</code> behave exactly as in 2.2.4 (only
 their version, help text and header comment changed); this release is a full review of the documentation and
 the lab, for correctness and for readers new to F5 and Linux.</p>
-<h3 id="documentation_1">Documentation</h3>
+<h3 id="documentation_2">Documentation</h3>
 <ul>
 <li><strong>README: a title block and a "System requirements" section</strong>: the tested and expected-to-work Linux
   distributions, bash and OpenSSL versions, BIG-IP versions and platforms, the root/bash access it needs (not
@@ -400,7 +479,7 @@ Backup sets written by 2.0.0 can still be restored with <code>--rollback</code>.
 <li>Host keys are verified by default; public-key authentication only; no forwarding.</li>
 <li>No pathname expansion (<code>set -f</code>); no <code>eval</code>; arguments to remote scripts are individually shell-quoted.</li>
 </ul>
-<h3 id="changed">Changed</h3>
+<h3 id="changed_1">Changed</h3>
 <ul>
 <li>Object and backup timestamps are <strong>UTC</strong>. (If you have 1.x objects named in local time, their order relative to
   new names depends on your offset from UTC; they age out under <code>keep</code> like any other.)</li>

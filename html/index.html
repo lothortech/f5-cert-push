@@ -40,11 +40,11 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 <tbody>
 <tr>
 <td>Version</td>
-<td>2.3.1</td>
+<td>2.4.0</td>
 </tr>
 <tr>
 <td>What it is</td>
-<td>A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback</td>
+<td>A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl (and, optionally, server-ssl) profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback</td>
 </tr>
 <tr>
 <td>Runs on</td>
@@ -75,8 +75,8 @@ deployment the tool then:</p>
    SHA-256 checksums, and writes a self-verifying <strong>restore script</strong>.</li>
 <li><strong>Uploads</strong> the new files to a private staging directory and checks their checksums on the BIG-IP.</li>
 <li><strong>Installs</strong> them as new, timestamped objects (the old ones stay untouched).</li>
-<li><strong>Switches</strong> every named client-ssl profile to the new objects in <strong>one atomic tmsh transaction</strong>
-   (all profiles change together, or none do), then saves the configuration.</li>
+<li><strong>Switches</strong> every named client-ssl profile (and server-ssl profile, if you list any) to the new objects
+   in <strong>one atomic tmsh transaction</strong> (all profiles change together, or none do), then saves the configuration.</li>
 <li><strong>Verifies</strong> the result: the profiles reference the new objects, and (optionally) your virtual
    servers really serve the new certificate.</li>
 <li><strong>Rolls back automatically</strong> if verification fails, and <strong>verifies the rollback</strong> on the device; a
@@ -86,8 +86,10 @@ deployment the tool then:</p>
 <li><strong>Synchronises an HA pair</strong> (config-sync), confirms both units loaded the change, and checks the standby.</li>
 <li><strong>Reports</strong> a summary, and returns an exit code that automation can act on.</li>
 </ol>
-<p>It is a single Bash script plus a configuration file (and an optional wrapper, <code>f5-cert-install.sh</code>, for
-certificates that people upload by hand). Nothing is installed on the BIG-IP.</p>
+<p>It is a single Bash script plus a configuration file, with two optional helpers: <code>f5-cert-install.sh</code>, for
+certificates that people upload by hand, and <code>f5-cert-sort.sh</code>, which turns the files a CA sends (any names,
+PEM, DER, PKCS#7, PKCS#12) into the <code>cert.pem</code>, <code>chain.pem</code> and <code>privkey.pem</code> the tool reads. Nothing is
+installed on the BIG-IP.</p>
 <pre><code>   Linux machine                                      BIG-IP
   +------------+    ssh (key only)    +-----------------------------------------+
   | f5-cert-   |---------------------&gt;|  /shared/cert-backups/&lt;prefix&gt;/&lt;time&gt;/  |
@@ -151,11 +153,11 @@ certificates that people upload by hand). Nothing is installed on the BIG-IP.</p
 </tr>
 <tr>
 <td>Platform</td>
-<td><strong>Virtual Edition (VE): tested.</strong> Hardware appliances, VIPRION/vCMP guests and F5OS (rSeries, VELOS) tenants run the same software and are expected to work, untested.</td>
+<td><strong>Virtual Edition (VE): tested.</strong> Hardware appliances, VIPRION/vCMP guests and F5OS (rSeries, VELOS) tenants run the same software and are expected to work, untested by us (a customer runs it on 17.5.1 on an rSeries tenant).</td>
 </tr>
 <tr>
 <td>Module</td>
-<td><strong>LTM</strong>, with existing <strong>client-ssl profiles</strong> to update. The tool changes the certificate inside a profile; it does not create profiles or virtual servers.</td>
+<td><strong>LTM</strong>, with existing <strong>client-ssl profiles</strong> (and optionally <strong>server-ssl profiles</strong>) to update. The tool changes the certificate inside a profile; it does not create profiles or virtual servers.</td>
 </tr>
 <tr>
 <td>Account</td>
@@ -282,11 +284,15 @@ documented in <a href="CONFIGURATION.html">docs/CONFIGURATION.html</a>.</p>
 </tr>
 <tr>
 <td><code>--discover [--f5 NAME]</code></td>
-<td>show each BIG-IP's device groups and sync status, and every client-ssl profile with its certificate, chain, key, expiry and virtual servers</td>
+<td>show each BIG-IP's device groups and sync status, and every client-ssl and server-ssl profile with its certificate, chain, key, expiry and virtual servers</td>
 </tr>
 <tr>
 <td><code>--discover --write-config FILE</code></td>
-<td>the same, plus a draft configuration (a new file): your configuration, plus a disabled deployment for every profile no deployment covers yet</td>
+<td>the same, plus a draft configuration (a new file): your configuration, plus a disabled deployment for every certificate whose profiles no deployment covers yet. Rename it to your configuration file once you have checked it</td>
+</tr>
+<tr>
+<td><code>--rename-profile OLD --to NEW --f5 NAME</code></td>
+<td>copy a client-ssl or server-ssl profile to a new name and move every virtual server to it in one transaction, keeping the old profile and an undo script. Works with <code>--dry-run</code> (<a href="USER-GUIDE.html#61-a-profile-with-an-awkward-name-renaming-it-first">User guide, 6.1</a>)</td>
 </tr>
 <tr>
 <td><code>--list-backups</code></td>
@@ -401,7 +407,7 @@ exits 4 when anything is out of date. See <a href="OPERATIONS.html">docs/OPERATI
 </tr>
 <tr>
 <td><a href="USER-GUIDE.html">docs/USER-GUIDE.html</a></td>
-<td><strong>For the person running it by hand</strong>: SSH key, saving the certificate files, a small configuration, the renewal routine, rollback</td>
+<td><strong>For the person running it by hand</strong>: SSH key, sorting and saving the certificate files (<code>f5-cert-sort.sh</code>), a small configuration, renaming a profile, the renewal routine, rollback</td>
 </tr>
 <tr>
 <td><a href="SETUP.html">docs/SETUP.html</a></td>
@@ -425,7 +431,7 @@ exits 4 when anything is out of date. See <a href="OPERATIONS.html">docs/OPERATI
 </tr>
 <tr>
 <td><a href="TESTING.html">docs/TESTING.html</a></td>
-<td>The offline, regression and BIG-IP test suites, and what they do not cover</td>
+<td>The offline, regression, sorting-helper and BIG-IP test suites, and what they do not cover</td>
 </tr>
 <tr>
 <td><a href="REVIEW.html">REVIEW.html</a></td>
@@ -440,7 +446,7 @@ exits 4 when anything is out of date. See <a href="OPERATIONS.html">docs/OPERATI
 <h2 id="known-limitations">Known limitations</h2>
 <p>Short list; the full one is in <a href="OPERATIONS.html#known-limitations">docs/OPERATIONS.html</a>.</p>
 <ul>
-<li><strong>client-ssl profiles only.</strong> server-ssl profiles and other consumers of certificates are not updated.</li>
+<li><strong>client-ssl and server-ssl profiles only.</strong> APM, iRules and other consumers of certificates are not updated.</li>
 <li><strong>Passphrase-protected private keys are not supported</strong> (the tool refuses them with an explanation).</li>
 <li><strong>HA pairs: sync-failover device groups only.</strong> The tool runs config-sync for the group it deploys to and
   confirms it, but only for a group that was In Sync before the run; it never changes a standby directly.</li>

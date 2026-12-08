@@ -115,6 +115,23 @@ never need access to `/etc/f5-certs`.
    Alternatives: `fullchain.pem` (leaf followed by intermediates) instead of `cert.pem` + `chain.pem`;
    or all of them. Other files are ignored.
 
+   **Files with other names or in another format** (`STAR_example_com.crt`, a `.p7b`, a `.pfx`, DER): sort them
+   first with `f5-cert-sort.sh` (it comes with the tool; [User guide, 5.2](USER-GUIDE.md#52-the-quick-way-let-f5-cert-sortsh-sort-them)).
+   On your own machine, into a folder you then upload from:
+
+   ```bash
+   ./f5-cert-sort.sh www ~/Downloads/www-2026/ --dest ~/upload/www
+   ```
+
+   Or, with a shell on the server, straight into the upload folder, `READY` included (it creates `READY` only
+   after the three files are written and checked):
+
+   ```bash
+   /opt/f5-cert-push/f5-cert-sort.sh www /path/to/files/ --dest /srv/f5-certs/incoming/www --ready
+   ```
+
+   Add `--replace` if the folder still holds the previous upload's files.
+
    ```bash
    sftp certop@certserver
    sftp> cd incoming/www

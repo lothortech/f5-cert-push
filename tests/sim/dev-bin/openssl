@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# openssl on an emulated BIG-IP: s_client reaches the emulated virtual servers.
+if [[ "${1:-}" == s_client ]]; then shift; exec python3 "$(dirname "$(readlink -f "$0")")/../fake-tmsh.py" --openssl "$@"; fi
+for d in ${PATH//:/ }; do [[ "$d" == "$(dirname "$(readlink -f "$0")")" ]] && continue; [[ -x "$d/openssl" ]] && exec "$d/openssl" "$@"; done
+exit 127

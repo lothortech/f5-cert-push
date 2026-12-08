@@ -62,33 +62,34 @@ Before you start, make sure of three things:</p>
 <h2 id="0-download-the-files">0. Download the files</h2>
 <p>Everything is in the GitHub repository <a href="https://github.com/lothortech/f5-cert-push">lothortech/f5-cert-push</a>:
 the tool, the documentation (Markdown, and HTML in <code>html/</code>), the examples, the lab scripts and the tests. On the
-Linux server, as root, download the <strong>v2.3.1</strong> release in one of these ways. Each gives the same files in
+Linux server, as root, download the <strong>v2.4.0</strong> release in one of these ways. Each gives the same files in
 <code>~/f5-cert-push</code> (<code>/root/f5-cert-push</code>); section 4.1 installs the scripts from there.</p>
 <p><strong>With curl</strong> (or <code>wget -qO-</code> in place of <code>curl -fsSL</code>):</p>
 <pre><code class="language-bash">mkdir -p ~/f5-cert-push &amp;&amp; cd ~/f5-cert-push
-curl -fsSL https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.3.1.tar.gz | tar xz --strip-components=1
+curl -fsSL https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.4.0.tar.gz | tar xz --strip-components=1
 </code></pre>
 <p><strong>With git:</strong></p>
-<pre><code class="language-bash">git clone --depth 1 --branch v2.3.1 https://github.com/lothortech/f5-cert-push.git ~/f5-cert-push
+<pre><code class="language-bash">git clone --depth 1 --branch v2.4.0 https://github.com/lothortech/f5-cert-push.git ~/f5-cert-push
 cd ~/f5-cert-push
 </code></pre>
 <p>(git notes that it is on a "detached HEAD": expected, as this is a release tag rather than a branch.)</p>
 <p><strong>Without internet access on the server:</strong> on a PC, download
-<a href="https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.3.1.tar.gz">f5-cert-push-2.3.1.tar.gz</a>
-or <a href="https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.3.1.zip">f5-cert-push-2.3.1.zip</a>, copy it to the server (<code>scp</code>, a share), then:</p>
+<a href="https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.4.0.tar.gz">f5-cert-push-2.4.0.tar.gz</a>
+or <a href="https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.4.0.zip">f5-cert-push-2.4.0.zip</a>, copy it to the server (<code>scp</code>, a share), then:</p>
 <pre><code class="language-bash">mkdir -p ~/f5-cert-push &amp;&amp; cd ~/f5-cert-push
-tar xzf /path/to/f5-cert-push-2.3.1.tar.gz --strip-components=1
+tar xzf /path/to/f5-cert-push-2.4.0.tar.gz --strip-components=1
 </code></pre>
-<p>From the ZIP instead (it unpacks into <code>f5-cert-push-2.3.1/</code> and loses the execute bits):</p>
-<pre><code class="language-bash">cd ~ &amp;&amp; unzip -q /path/to/f5-cert-push-2.3.1.zip
-mkdir -p ~/f5-cert-push &amp;&amp; cp -a ~/f5-cert-push-2.3.1/. ~/f5-cert-push/ &amp;&amp; rm -rf ~/f5-cert-push-2.3.1
+<p>From the ZIP instead (it unpacks into <code>f5-cert-push-2.4.0/</code> and loses the execute bits):</p>
+<pre><code class="language-bash">cd ~ &amp;&amp; unzip -q /path/to/f5-cert-push-2.4.0.zip
+mkdir -p ~/f5-cert-push &amp;&amp; cp -a ~/f5-cert-push-2.4.0/. ~/f5-cert-push/ &amp;&amp; rm -rf ~/f5-cert-push-2.4.0
 cd ~/f5-cert-push &amp;&amp; find . -name '*.sh' -exec chmod +x {} +
 </code></pre>
 <p>Check the download (every file against <code>SHA256SUMS</code>; silence means all match) and the version:</p>
 <pre><code class="language-bash">sha256sum -c --quiet SHA256SUMS &amp;&amp; echo &quot;all files OK&quot;
 ./f5-cert-push.sh --version
 </code></pre>
-<p>You now have <code>f5-cert-push.sh</code> and <code>f5-cert-install.sh</code> (the tool), <code>f5-cert-push.conf.example</code>, <code>examples/</code>
+<p>You now have <code>f5-cert-push.sh</code> and <code>f5-cert-install.sh</code> (the tool), <code>f5-cert-sort.sh</code> (a helper that sorts
+certificate files people are sent into the three files the tool reads), <code>f5-cert-push.conf.example</code>, <code>examples/</code>
 (the configuration for section 7), <code>docs/</code> and <code>html/</code> (this guide and the rest), <code>lab/</code> and <code>tests/</code>.</p>
 <h2 id="1-what-you-are-building">1. What you are building</h2>
 <pre><code> people (SFTP)                Linux server                                   BIG-IP(s)
@@ -279,7 +280,7 @@ installer then never has to copy a key across devices.</p>
 <h3 id="41-install-the-tools">4.1 Install the tools</h3>
 <pre><code class="language-bash">cd ~/f5-cert-push                      # the files downloaded and checked in section 0
 install -d -m 755 /opt/f5-cert-push
-install -m 750 f5-cert-push.sh f5-cert-install.sh /opt/f5-cert-push/
+install -m 750 f5-cert-push.sh f5-cert-install.sh f5-cert-sort.sh /opt/f5-cert-push/
 </code></pre>
 <h3 id="42-create-the-directories">4.2 Create the directories</h3>
 <pre><code class="language-bash"># Installed store (root only) and local backups
@@ -318,7 +319,12 @@ install -d -m 700 -o certop -g certop /home/certop/.ssh
 # put the operator's public key in /home/certop/.ssh/authorized_keys (owner certop, mode 600)
 </code></pre>
 <p>In <code>/etc/ssh/sshd_config</code> (then <code>systemctl reload ssh</code> on Debian/Ubuntu, <code>systemctl reload sshd</code> on RHEL and
-its relatives), confine the group to SFTP and to the staging tree:</p>
+its relatives), confine the group to SFTP and to the staging tree. <strong><code>sshd_config</code>, with a <code>d</code></strong>: it is the SSH
+<em>server's</em> file. <code>/etc/ssh/ssh_config</code> (no <code>d</code>) is the <em>client's</em> file, used by every outgoing <code>ssh</code>, including
+the tool's own connections to the BIG-IPs; this block put there breaks all of them (<code>Unsupported Match
+attribute</code> or <code>Bad configuration option</code>). Desktop distributions (Ubuntu Desktop, Zorin OS) often have no SSH
+server, and so no <code>sshd_config</code>: install it first with <code>sudo apt install openssh-server</code>. Check the file with
+<code>sudo sshd -t</code> before reloading:</p>
 <pre><code>Match Group certupload
     ChrootDirectory /srv/f5-certs
     ForceCommand internal-sftp
@@ -377,8 +383,17 @@ restorecon -v /var/ssh/root/authorized_keys
 <li>The file must carry the SELinux label <code>ssh_home_t</code>. A wrong label makes sshd ignore every key silently.
    <code>restorecon</code> fixes it.</li>
 <li><code>PubkeyAcceptedKeyTypes</code> in <code>/config/ssh/sshd_config</code> may exclude your key type. A license reload can
-   re-apply hardening, so a key that worked can stop working afterwards.</li>
+   re-apply hardening, so a key that worked can stop working afterwards. (The BIG-IP's sshd reads
+   <code>/config/ssh/sshd_config</code>; there is no <code>/etc/ssh/sshd_config</code> to check.)</li>
 </ol>
+<p>If it still says "Permission denied", the BIG-IP logs the reason in <code>/var/log/secure</code> (<code>tail -20
+/var/log/secure</code>). As a last resort, a second sshd in debug mode on a spare port prints exactly why it refuses
+the key: <code>/usr/sbin/sshd -ddd -p 2222</code> on the BIG-IP, then from the Linux server
+<code>ssh -p 2222 -i KEY root@BIGIP_ADDRESS</code> (the debug sshd serves one connection and exits; the port must be
+allowed by any firewall in between).</p>
+<p>The same steps apply to a BIG-IP tenant on F5OS (rSeries or VELOS): the tenant is a BIG-IP with its own
+management address, root account and <code>authorized_keys</code>; authorise the key on the <strong>tenant</strong>, not on the F5OS
+platform layer.</p>
 <p>Also confirm root SSH login is permitted at all: <strong>System &gt; Platform &gt; SSH</strong> and, in the sshd configuration,
 <code>PermitRootLogin</code> (the default <code>prohibit-password</code> is fine for key login). If the BIG-IP restricts SSH by
 source address (<strong>System &gt; Platform &gt; SSH IP Allow</strong>), add the Linux server's address.</p>
@@ -422,6 +437,10 @@ virtual server. The profile must:</p>
 The tool replaces it with the first uploaded certificate and keeps the entry name.</p>
 <p>If a profile holds both an RSA and an ECDSA entry, name the entry in the config
 (<code>profile = site-clientssl:rsa_entry</code>); see <a href="CONFIGURATION.html">CONFIGURATION.html</a>, "Profiles and entries".</p>
+<p>A <strong>server-ssl</strong> profile that should carry the same certificate (<code>server_profile =</code>) must likewise exist and
+already have a certificate and key of its own; see <a href="CONFIGURATION.html#server-ssl-profiles">CONFIGURATION.html</a>.
+If a profile's name will not age well (one named after the date it was made, for example),
+<code>--rename-profile</code> gives it a lasting name first; see <a href="OPERATIONS.html#renaming-a-profile-and-undoing-it">OPERATIONS.html</a>.</p>
 <p>List what exists and what the tool sees:</p>
 <pre><code class="language-bash">/opt/f5-cert-push/f5-cert-push.sh --config /etc/f5-cert-push.conf --discover --f5 dc1-a
 </code></pre>

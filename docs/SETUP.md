@@ -34,39 +34,39 @@ BIG-IP. Day-to-day use is in [MANUAL-UPLOAD.md](MANUAL-UPLOAD.md); the settings 
 
 Everything is in the GitHub repository [lothortech/f5-cert-push](https://github.com/lothortech/f5-cert-push):
 the tool, the documentation (Markdown, and HTML in `html/`), the examples, the lab scripts and the tests. On the
-Linux server, as root, download the **v2.3.1** release in one of these ways. Each gives the same files in
+Linux server, as root, download the **v2.4.0** release in one of these ways. Each gives the same files in
 `~/f5-cert-push` (`/root/f5-cert-push`); section 4.1 installs the scripts from there.
 
 **With curl** (or `wget -qO-` in place of `curl -fsSL`):
 
 ```bash
 mkdir -p ~/f5-cert-push && cd ~/f5-cert-push
-curl -fsSL https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.3.1.tar.gz | tar xz --strip-components=1
+curl -fsSL https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.4.0.tar.gz | tar xz --strip-components=1
 ```
 
 **With git:**
 
 ```bash
-git clone --depth 1 --branch v2.3.1 https://github.com/lothortech/f5-cert-push.git ~/f5-cert-push
+git clone --depth 1 --branch v2.4.0 https://github.com/lothortech/f5-cert-push.git ~/f5-cert-push
 cd ~/f5-cert-push
 ```
 
 (git notes that it is on a "detached HEAD": expected, as this is a release tag rather than a branch.)
 
 **Without internet access on the server:** on a PC, download
-[f5-cert-push-2.3.1.tar.gz](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.3.1.tar.gz)
-or [f5-cert-push-2.3.1.zip](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.3.1.zip), copy it to the server (`scp`, a share), then:
+[f5-cert-push-2.4.0.tar.gz](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.4.0.tar.gz)
+or [f5-cert-push-2.4.0.zip](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.4.0.zip), copy it to the server (`scp`, a share), then:
 
 ```bash
 mkdir -p ~/f5-cert-push && cd ~/f5-cert-push
-tar xzf /path/to/f5-cert-push-2.3.1.tar.gz --strip-components=1
+tar xzf /path/to/f5-cert-push-2.4.0.tar.gz --strip-components=1
 ```
 
-From the ZIP instead (it unpacks into `f5-cert-push-2.3.1/` and loses the execute bits):
+From the ZIP instead (it unpacks into `f5-cert-push-2.4.0/` and loses the execute bits):
 
 ```bash
-cd ~ && unzip -q /path/to/f5-cert-push-2.3.1.zip
-mkdir -p ~/f5-cert-push && cp -a ~/f5-cert-push-2.3.1/. ~/f5-cert-push/ && rm -rf ~/f5-cert-push-2.3.1
+cd ~ && unzip -q /path/to/f5-cert-push-2.4.0.zip
+mkdir -p ~/f5-cert-push && cp -a ~/f5-cert-push-2.4.0/. ~/f5-cert-push/ && rm -rf ~/f5-cert-push-2.4.0
 cd ~/f5-cert-push && find . -name '*.sh' -exec chmod +x {} +
 ```
 
@@ -77,7 +77,8 @@ sha256sum -c --quiet SHA256SUMS && echo "all files OK"
 ./f5-cert-push.sh --version
 ```
 
-You now have `f5-cert-push.sh` and `f5-cert-install.sh` (the tool), `f5-cert-push.conf.example`, `examples/`
+You now have `f5-cert-push.sh` and `f5-cert-install.sh` (the tool), `f5-cert-sort.sh` (a helper that sorts
+certificate files people are sent into the three files the tool reads), `f5-cert-push.conf.example`, `examples/`
 (the configuration for section 7), `docs/` and `html/` (this guide and the rest), `lab/` and `tests/`.
 
 ## 1. What you are building
@@ -173,7 +174,7 @@ Run as root.
 ```bash
 cd ~/f5-cert-push                      # the files downloaded and checked in section 0
 install -d -m 755 /opt/f5-cert-push
-install -m 750 f5-cert-push.sh f5-cert-install.sh /opt/f5-cert-push/
+install -m 750 f5-cert-push.sh f5-cert-install.sh f5-cert-sort.sh /opt/f5-cert-push/
 ```
 
 ### 4.2 Create the directories
@@ -222,7 +223,12 @@ install -d -m 700 -o certop -g certop /home/certop/.ssh
 ```
 
 In `/etc/ssh/sshd_config` (then `systemctl reload ssh` on Debian/Ubuntu, `systemctl reload sshd` on RHEL and
-its relatives), confine the group to SFTP and to the staging tree:
+its relatives), confine the group to SFTP and to the staging tree. **`sshd_config`, with a `d`**: it is the SSH
+*server's* file. `/etc/ssh/ssh_config` (no `d`) is the *client's* file, used by every outgoing `ssh`, including
+the tool's own connections to the BIG-IPs; this block put there breaks all of them (`Unsupported Match
+attribute` or `Bad configuration option`). Desktop distributions (Ubuntu Desktop, Zorin OS) often have no SSH
+server, and so no `sshd_config`: install it first with `sudo apt install openssh-server`. Check the file with
+`sudo sshd -t` before reloading:
 
 ```
 Match Group certupload
@@ -296,7 +302,18 @@ Three BIG-IP details that cause "Permission denied" with no useful log line:
 2. The file must carry the SELinux label `ssh_home_t`. A wrong label makes sshd ignore every key silently.
    `restorecon` fixes it.
 3. `PubkeyAcceptedKeyTypes` in `/config/ssh/sshd_config` may exclude your key type. A license reload can
-   re-apply hardening, so a key that worked can stop working afterwards.
+   re-apply hardening, so a key that worked can stop working afterwards. (The BIG-IP's sshd reads
+   `/config/ssh/sshd_config`; there is no `/etc/ssh/sshd_config` to check.)
+
+If it still says "Permission denied", the BIG-IP logs the reason in `/var/log/secure` (`tail -20
+/var/log/secure`). As a last resort, a second sshd in debug mode on a spare port prints exactly why it refuses
+the key: `/usr/sbin/sshd -ddd -p 2222` on the BIG-IP, then from the Linux server
+`ssh -p 2222 -i KEY root@BIGIP_ADDRESS` (the debug sshd serves one connection and exits; the port must be
+allowed by any firewall in between).
+
+The same steps apply to a BIG-IP tenant on F5OS (rSeries or VELOS): the tenant is a BIG-IP with its own
+management address, root account and `authorized_keys`; authorise the key on the **tenant**, not on the F5OS
+platform layer.
 
 Also confirm root SSH login is permitted at all: **System > Platform > SSH** and, in the sshd configuration,
 `PermitRootLogin` (the default `prohibit-password` is fine for key login). If the BIG-IP restricts SSH by
@@ -360,6 +377,11 @@ The tool replaces it with the first uploaded certificate and keeps the entry nam
 
 If a profile holds both an RSA and an ECDSA entry, name the entry in the config
 (`profile = site-clientssl:rsa_entry`); see [CONFIGURATION.md](CONFIGURATION.md), "Profiles and entries".
+
+A **server-ssl** profile that should carry the same certificate (`server_profile =`) must likewise exist and
+already have a certificate and key of its own; see [CONFIGURATION.md](CONFIGURATION.md#server-ssl-profiles).
+If a profile's name will not age well (one named after the date it was made, for example),
+`--rename-profile` gives it a lasting name first; see [OPERATIONS.md](OPERATIONS.md#renaming-a-profile-and-undoing-it).
 
 List what exists and what the tool sees:
 

@@ -33,7 +33,7 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 them. Everything the tool does is driven by it. An annotated starting point is in
 <a href="../f5-cert-push.conf.example"><code>f5-cert-push.conf.example</code></a>.</p>
 <p>Jump to: <a href="#file-format">File format</a> - <a href="#defaults">defaults</a> - <a href="#f5name">f5</a> - <a href="#certname">cert</a> -
-<a href="#deployname">deploy</a> - <a href="#profiles-and-entries">Profiles and entries</a> - <a href="#verification-endpoints">Verification</a> -
+<a href="#deployname">deploy</a> - <a href="#profiles-and-entries">Profiles and entries</a> - <a href="#server-ssl-profiles">Server-ssl</a> - <a href="#verification-endpoints">Verification</a> -
 <a href="#object-naming">Object naming</a> - <a href="#precedence">Precedence</a> - <a href="#validation-rules">Validation rules</a> -
 <a href="#recipes">Recipes</a></p>
 <h2 id="file-format">File format</h2>
@@ -145,6 +145,12 @@ contain no <code>..</code> and no <code>//</code>.</p>
 <td><code>warn</code></td>
 <td>deploy</td>
 <td>What to do when a verify endpoint gives no TLS answer at all: <code>warn</code> or <code>fail</code>.</td>
+</tr>
+<tr>
+<td><code>verify_from</code></td>
+<td><code>f5</code></td>
+<td>deploy</td>
+<td>Where the <code>verify</code> probes run: <code>f5</code> (on the BIG-IP) or <code>local</code> (on this host). See <a href="#verification-endpoints">Verification</a>. Accepted in <code>[defaults]</code> since 2.4.0.</td>
 </tr>
 <tr>
 <td><code>chain_check</code></td>
@@ -320,7 +326,12 @@ so a renewal landing mid-run cannot make the tool upload something it did not va
 <tr>
 <td><code>profile</code></td>
 <td>none</td>
-<td>client-ssl profile(s) to update. Repeat for several. See <a href="#profiles-and-entries">Profiles and entries</a>. <strong>Omit entirely</strong> to replace only the fixed-name objects, touching no profile.</td>
+<td>client-ssl profile(s) to update. Repeat for several. See <a href="#profiles-and-entries">Profiles and entries</a>. <strong>Omit entirely</strong> (and <code>server_profile</code> too) to replace only the fixed-name objects, touching no profile.</td>
+</tr>
+<tr>
+<td><code>server_profile</code></td>
+<td>none</td>
+<td>server-ssl profile(s) to update with the same certificate, in the same step. Repeat for several. <code>NAME</code> or <code>/Partition/NAME</code>; no entries. See <a href="#server-ssl-profiles">Server-ssl profiles</a>.</td>
 </tr>
 <tr>
 <td><code>verify</code></td>
@@ -329,7 +340,7 @@ so a renewal landing mid-run cannot make the tool upload something it did not va
 </tr>
 <tr>
 <td><code>verify_from</code></td>
-<td><code>f5</code></td>
+<td><code>f5</code> (or <code>[defaults]</code>)</td>
 <td><code>f5</code>: probe from the BIG-IP itself. <code>local</code>: probe from the host running the tool.</td>
 </tr>
 <tr>
@@ -360,7 +371,9 @@ are spelled:</p>
   (for example <code>site:rsa</code> and <code>site:ecdsa</code>) do not overlap.</li>
 </ul>
 <p>The same overlap within one deployment's own <code>profile</code> lines is refused too. (One deployment that lists two
-<code>[f5:]</code> names for the same device deploys the same certificate twice, which is harmless and allowed.)</p>
+<code>[f5:]</code> names for the same device deploys the same certificate twice, which is harmless and allowed.)
+The same rules apply to <code>server_profile</code> (a server-ssl profile has no entries, so any two mentions of one
+profile overlap), and one name cannot be listed as both <code>profile</code> and <code>server_profile</code>.</p>
 <h2 id="ha-pairs-and-config-sync">HA pairs and config-sync</h2>
 <p>Certificates, keys and client-ssl profiles are part of the configuration a device group synchronises. So for an
 HA pair the tool changes <strong>one</strong> unit, the active one, and lets config-sync carry the change to the other:</p>
@@ -436,6 +449,30 @@ no chain, the entry's chain is set to <code>none</code>.</p>
 <li>an entry that does not exist;</li>
 <li>an ambiguous multi-entry profile with no entry named;</li>
 <li>an entry protected by a key <strong>passphrase</strong>.</li>
+</ul>
+<h2 id="server-ssl-profiles">Server-ssl profiles</h2>
+<p>A <strong>server-ssl</strong> profile is the BIG-IP's TLS towards the servers behind it (pool members). It only has a
+certificate if the servers ask the BIG-IP for one (client-certificate authentication), or if your setup uses
+the same certificate on both sides. To keep such a profile on the same certificate, list it in the deployment:</p>
+<pre><code class="language-ini">[deploy:wildcard]
+f5             = dc1-a, dc1-b
+cert           = wildcard
+profile        = wildcard-clientssl
+server_profile = wildcard-serverssl
+</code></pre>
+<ul>
+<li>The server-ssl profiles are switched in the <strong>same transaction</strong> as the client-ssl profiles, so a run
+  updates all of them or none. They are in the backup, checked by <code>--check</code>, confirmed after the change, and put
+  back by an automatic or manual rollback, exactly like the client-ssl ones.</li>
+<li>A server-ssl profile has one certificate, chain and key (no entries). The tool sets all three; with no chain,
+  the chain is set to <code>none</code>.</li>
+<li>It <strong>refuses</strong>, before changing anything: a profile that does not exist, one with <strong>no</strong> certificate or key
+  of its own (<code>cert none</code>/<code>key none</code>: there is nothing to replace; set them once by hand if that is what you
+  want), and one protected by a key <strong>passphrase</strong>.</li>
+<li><code>verify</code> lines check what the virtual servers present to <strong>clients</strong>, so they test the client-ssl side only.
+  The server-ssl side is confirmed by reading the profile back.</li>
+<li><code>--discover</code> lists the server-ssl profiles that have a certificate (with the virtual servers that use
+  them), and <code>--write-config</code> puts a server-ssl profile into the deployment of the certificate it uses.</li>
 </ul>
 <h2 id="verification-endpoints">Verification endpoints</h2>
 <pre><code class="language-ini">verify = 10.1.10.10:443                      # HOST:PORT

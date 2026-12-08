@@ -5,7 +5,7 @@ them. Everything the tool does is driven by it. An annotated starting point is i
 [`f5-cert-push.conf.example`](../f5-cert-push.conf.example).
 
 Jump to: [File format](#file-format) - [defaults](#defaults) - [f5](#f5name) - [cert](#certname) -
-[deploy](#deployname) - [Profiles and entries](#profiles-and-entries) - [Verification](#verification-endpoints) -
+[deploy](#deployname) - [Profiles and entries](#profiles-and-entries) - [Server-ssl](#server-ssl-profiles) - [Verification](#verification-endpoints) -
 [Object naming](#object-naming) - [Precedence](#precedence) - [Validation rules](#validation-rules) -
 [Recipes](#recipes)
 
@@ -57,6 +57,7 @@ Applies to everything. Any of these can also be set in a more specific section w
 | `min_days_valid` | `1` | cert | Refuse a certificate that expires within this many days. |
 | `auto_rollback` | `yes` | deploy | If a check fails after the profiles were switched, put everything back automatically. |
 | `verify_unreachable` | `warn` | deploy | What to do when a verify endpoint gives no TLS answer at all: `warn` or `fail`. |
+| `verify_from` | `f5` | deploy | Where the `verify` probes run: `f5` (on the BIG-IP) or `local` (on this host). See [Verification](#verification-endpoints). Accepted in `[defaults]` since 2.4.0. |
 | `chain_check` | `warn` | cert | Whether the certificate must verify against the supplied chain: `off`, `warn` or `fail`. **Needs OpenSSL 1.1.0+**: older versions cannot do this reliably (their `verify -partial_chain` accepts a mismatched chain), so there the check is skipped with a warning, and `fail` is refused. |
 | `fixed_names` | `no` | deploy | Also maintain the four fixed-name objects `<prefix>-cert.pem`, `-chain.pem`, `-fullchain.pem`, `-privkey.pem`. They are read back after being overwritten; if that fails, the whole deployment fails and is rolled back (profiles included). See [Object naming](#object-naming). |
 | `allow_standby` | `no` | f5 | Permit deploying to a BIG-IP that reports STANDBY. Not needed for HA pairs (see [HA pairs](#ha-pairs-and-config-sync)). |
@@ -123,9 +124,10 @@ Connects one certificate to one or more BIG-IPs and says what to update there.
 |---|---|---|
 | `f5` | **required** | BIG-IP name(s). Repeat the line, or separate with commas. One job runs per BIG-IP. For an HA pair list **both** units: the active one is deployed to and synchronised, the standby is checked afterwards. |
 | `cert` | **required** | The `[cert:]` section to deploy. |
-| `profile` | none | client-ssl profile(s) to update. Repeat for several. See [Profiles and entries](#profiles-and-entries). **Omit entirely** to replace only the fixed-name objects, touching no profile. |
+| `profile` | none | client-ssl profile(s) to update. Repeat for several. See [Profiles and entries](#profiles-and-entries). **Omit entirely** (and `server_profile` too) to replace only the fixed-name objects, touching no profile. |
+| `server_profile` | none | server-ssl profile(s) to update with the same certificate, in the same step. Repeat for several. `NAME` or `/Partition/NAME`; no entries. See [Server-ssl profiles](#server-ssl-profiles). |
 | `verify` | none | After the change, connect here and confirm the new certificate is served. Repeatable. See [Verification](#verification-endpoints). |
-| `verify_from` | `f5` | `f5`: probe from the BIG-IP itself. `local`: probe from the host running the tool. |
+| `verify_from` | `f5` (or `[defaults]`) | `f5`: probe from the BIG-IP itself. `local`: probe from the host running the tool. |
 | `env` | none | A label for `--env`. |
 | `enabled` | `yes` | `no` skips the deployment even with `--all`. |
 | `keep`, `auto_rollback`, `fixed_names`, `verify_unreachable`, `sync` | from `[defaults]` | Per-deployment overrides. |
@@ -142,6 +144,8 @@ are spelled:
 
 The same overlap within one deployment's own `profile` lines is refused too. (One deployment that lists two
 `[f5:]` names for the same device deploys the same certificate twice, which is harmless and allowed.)
+The same rules apply to `server_profile` (a server-ssl profile has no entries, so any two mentions of one
+profile overlap), and one name cannot be listed as both `profile` and `server_profile`.
 
 ## HA pairs and config-sync
 
@@ -209,6 +213,33 @@ It **refuses**, with an explanation and before changing anything:
 - an entry that does not exist;
 - an ambiguous multi-entry profile with no entry named;
 - an entry protected by a key **passphrase**.
+
+## Server-ssl profiles
+
+A **server-ssl** profile is the BIG-IP's TLS towards the servers behind it (pool members). It only has a
+certificate if the servers ask the BIG-IP for one (client-certificate authentication), or if your setup uses
+the same certificate on both sides. To keep such a profile on the same certificate, list it in the deployment:
+
+```ini
+[deploy:wildcard]
+f5             = dc1-a, dc1-b
+cert           = wildcard
+profile        = wildcard-clientssl
+server_profile = wildcard-serverssl
+```
+
+- The server-ssl profiles are switched in the **same transaction** as the client-ssl profiles, so a run
+  updates all of them or none. They are in the backup, checked by `--check`, confirmed after the change, and put
+  back by an automatic or manual rollback, exactly like the client-ssl ones.
+- A server-ssl profile has one certificate, chain and key (no entries). The tool sets all three; with no chain,
+  the chain is set to `none`.
+- It **refuses**, before changing anything: a profile that does not exist, one with **no** certificate or key
+  of its own (`cert none`/`key none`: there is nothing to replace; set them once by hand if that is what you
+  want), and one protected by a key **passphrase**.
+- `verify` lines check what the virtual servers present to **clients**, so they test the client-ssl side only.
+  The server-ssl side is confirmed by reading the profile back.
+- `--discover` lists the server-ssl profiles that have a certificate (with the virtual servers that use
+  them), and `--write-config` puts a server-ssl profile into the deployment of the certificate it uses.
 
 ## Verification endpoints
 

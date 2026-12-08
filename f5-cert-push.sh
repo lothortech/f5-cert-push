@@ -5,16 +5,19 @@
 # Reads one INI-style configuration file describing your BIG-IP devices,
 # certificates and deployments, then for each selected deployment: backs up what
 # is on the BIG-IP (to the BIG-IP and to this host), installs the new
-# certificate under versioned names, repoints the named client-ssl profiles in a
-# single tmsh transaction, verifies the result, rolls back automatically if
-# verification fails, and prunes old versions.
+# certificate under versioned names, repoints the named client-ssl and server-ssl
+# profiles in a single tmsh transaction, verifies the result, rolls back
+# automatically if verification fails, and prunes old versions. It also discovers
+# what a BIG-IP has (--discover) and moves virtual servers from one profile to a
+# copy under a new name (--rename-profile).
 #
 # Documentation: README.md and docs/ (LAB, USER-GUIDE, SETUP, CONFIGURATION,
 # OPERATIONS, SECURITY, TESTING). Run with --help for the command-line summary.
 #
 # Requirements (full list: README.md, "System requirements"): Linux with bash 4.2+,
 # OpenSSH and OpenSSL 1.1.0+; root SSH key access to BIG-IP (TMOS) LTM, tested on
-# 17.1.3.4 VE, standalone or an active/standby pair in a sync-failover group.
+# 17.1.3.4 VE, standalone or an active/standby pair in a sync-failover group, and
+# used on 17.5.1 tenants of rSeries appliances.
 #
 # Design notes that matter to a reviewer:
 #   * The configuration file is PARSED, never sourced. Every value is validated
@@ -33,7 +36,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.3.1"
+readonly VERSION="2.4.0"
 readonly PROG="f5-cert-push"
 # How to call this script again, for the commands it prints (rollback, validate): its
 # absolute path, shell-quoted, so the printed command can be copied and pasted as is.
@@ -262,10 +265,16 @@ ACTIONS  (default: deploy)
   --validate         check the config file and local certificate files only
   --list             show the deployments the config defines
   --discover         show each BIG-IP (--f5 NAME, repeatable; default: all): its device
-                     groups and sync state, every client-ssl profile with its certificate,
-                     chain, key and expiry, and the virtual servers that use it
+                     groups and sync state, every client-ssl and server-ssl profile with
+                     its certificate, chain, key and expiry, and the virtual servers
+                     that use it
   --write-config F   with --discover: write the configuration plus suggested [cert:] and
                      [deploy:] sections for every profile not yet covered (to a new file F)
+  --rename-profile OLD --to NEW --f5 NAME
+                     copy the client-ssl or server-ssl profile OLD to NEW and move every
+                     virtual server that uses OLD to NEW, in one transaction (OLD is kept,
+                     unused). With --dry-run: show the plan only. With --force: NEW may
+                     already exist, and is used as it is
   --list-backups     list backup sets for the selected deployments
   --rollback --set TS
                      restore the BIG-IP state captured just before run TS
@@ -274,6 +283,7 @@ OPTIONS
   --config FILE      configuration file (default: ./f5-cert-push.conf, then
                      /etc/f5-cert-push.conf)
   --force            deploy even if the BIG-IP already has this certificate
+                     (with --rename-profile: use an existing NEW profile)
   --fail-fast        stop after the first deployment that fails
   --quiet            print only warnings, errors and the final summary
   --version          print the version
@@ -311,7 +321,7 @@ key_allowed() {   # key_allowed TYPE KEY
   case "$1" in
     defaults)
       case "$2" in
-        keep|backup_dir_local|backup_dir_remote|strict_host_key_checking|known_hosts_file|connect_timeout|remote_timeout|remote_lock_stale_minutes|connection_reuse|log_file|lock_dir|min_days_valid|auto_rollback|verify_unreachable|chain_check|fixed_names|allow_standby|sync|sync_timeout) return 0 ;;
+        keep|backup_dir_local|backup_dir_remote|strict_host_key_checking|known_hosts_file|connect_timeout|remote_timeout|remote_lock_stale_minutes|connection_reuse|log_file|lock_dir|min_days_valid|auto_rollback|verify_unreachable|verify_from|chain_check|fixed_names|allow_standby|sync|sync_timeout) return 0 ;;
       esac ;;
     f5)
       case "$2" in
@@ -323,7 +333,7 @@ key_allowed() {   # key_allowed TYPE KEY
       esac ;;
     deploy)
       case "$2" in
-        f5|cert|profile|verify|verify_from|env|enabled|keep|auto_rollback|fixed_names|verify_unreachable|sync) return 0 ;;
+        f5|cert|profile|server_profile|verify|verify_from|env|enabled|keep|auto_rollback|fixed_names|verify_unreachable|sync) return 0 ;;
       esac ;;
   esac
   return 1
@@ -331,7 +341,7 @@ key_allowed() {   # key_allowed TYPE KEY
 
 key_is_multi() {
   case "$1|$2" in
-    "deploy|f5"|"deploy|profile"|"deploy|verify") return 0 ;;
+    "deploy|f5"|"deploy|profile"|"deploy|server_profile"|"deploy|verify") return 0 ;;
   esac
   return 1
 }
@@ -440,6 +450,7 @@ is_user()    { [[ "$1" =~ ^[a-z_][a-z0-9_-]{0,31}$ ]]; }
 is_uint()    { [[ "$1" =~ ^[0-9]{1,6}$ ]]; }
 is_label()   { [[ "$1" =~ ^[A-Za-z0-9][A-Za-z0-9._-]{0,31}$ ]]; }
 is_profile() { [[ "$1" =~ ^(/[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*(:[A-Za-z0-9][A-Za-z0-9._-]*)?$ ]]; }
+is_sprofile() { [[ "$1" =~ ^(/[A-Za-z0-9][A-Za-z0-9._-]*/)?[A-Za-z0-9][A-Za-z0-9._-]*$ ]]; }
 is_verify() {
   local rx='^(\[[0-9A-Fa-f:]+\]|[A-Za-z0-9][A-Za-z0-9.-]*):([0-9]{1,5})([[:space:]]+[A-Za-z0-9*][A-Za-z0-9._*-]*)?$'
   [[ "$1" =~ $rx ]] || return 1
@@ -522,7 +533,7 @@ cert_prefix() { local p="${CFG[cert:$1|object_prefix]-}"; printf '%s' "${p:-$1}"
 
 validate_config() {
   local s type key val line msg f c d p e f5n certn prefix pk le ex
-  local -A prefix_owner=() prof_owner=()
+  local -A prefix_owner=() prof_owner=() sprof_owner=()
 
   # Per-key value checks, for every section that exists.
   for s in "${!SECT_SEEN[@]}"; do
@@ -547,6 +558,14 @@ validate_config() {
       [[ -n "$line" ]] || continue
       is_profile "$line" || cfg_err_sec "$s" "invalid profile '${line}' (use NAME, NAME:ENTRY, /Partition/NAME or /Partition/NAME:ENTRY)"
     done <<<"${CFG[$s|profile]-}"
+    while IFS= read -r line; do
+      [[ -n "$line" ]] || continue
+      is_sprofile "$line" || cfg_err_sec "$s" "invalid server_profile '${line}' (use NAME or /Partition/NAME; a server-ssl profile has no entries)"
+      # one profile cannot be both kinds
+      if printf '%s\n' "${CFG[$s|profile]-}" | grep -qxF -- "$line"; then
+        cfg_err_sec "$s" "'${line}' is listed as both profile (client-ssl) and server_profile (server-ssl)"
+      fi
+    done <<<"${CFG[$s|server_profile]-}"
     while IFS= read -r line; do
       [[ -n "$line" ]] || continue
       is_verify "$line" || cfg_err_sec "$s" "invalid verify endpoint '${line}' (use HOST:PORT or HOST:PORT SNI-NAME)"
@@ -635,6 +654,20 @@ validate_config() {
         done <<<"${prof_owner[$pk]-}"
         prof_owner[$pk]="${prof_owner[$pk]-}${d}|${e}|${f5n}"$'\n'
       done <<<"${CFG[$s|profile]-}"
+      while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        case "$line" in /*) pq="$line" ;; *) pq="/${part}/${line}" ;; esac
+        pk="${dev}|server|${pq}"
+        if [[ -n "${sprof_owner[$pk]+x}" ]]; then
+          IFS='|' read -r od of <<<"${sprof_owner[$pk]}"
+          if [[ "$od" != "$d" ]]; then
+            cfg_err_sec "$s" "server_profile '${line}' on f5 '${f5n}' is already managed by deployment '${od}' (f5 '${of}')"
+          elif [[ "$of" == "$f5n" ]]; then
+            cfg_err_sec "$s" "server_profile '${line}' is listed more than once for f5 '${f5n}'"
+          fi
+        fi
+        sprof_owner[$pk]="${d}|${f5n}"
+      done <<<"${CFG[$s|server_profile]-}"
     done
   done
 }
@@ -1135,7 +1168,7 @@ tmsh_ok() {
 REMOTE_EOF
 
 define R_PROBE <<'REMOTE_EOF'
-# args: PARTITION [PROFILE...]
+# args: PARTITION [CLIENT-SSL-PROFILE...] [--server SERVER-SSL-PROFILE...]
 PART="$1"; shift
 echo "VERSION|$(tmsh -q show sys version 2>/dev/null | awk '/^  Version/{print $2; exit}')"
 echo "MCP|$(tmsh -q show sys mcp-state field-fmt 2>/dev/null | awk '$1=="phase"{p=$2} $1=="last-load"{l=$2} END{print p "|" l}')"
@@ -1152,7 +1185,13 @@ for g in $(tmsh -q list cm device-group one-line 2>/dev/null | awk '$1 == "cm" &
     d && /^        [^ ]+ \{ \}$/ { m = m (m == "" ? "" : ",") $1 }
     END { print "DG|" G "|" t "|" a "|" m }'
 done
-tmsh -q show cm sync-status field-fmt 2>/dev/null | sed -n 's/^ *details\.[0-9]*\.details \([^ ]*\) (\([^)]*\)): .*/DGSTATUS|\1|\2/p'
+# The status of each device group: "GROUP (STATUS): text" in the field-fmt listing
+# (details.N.details, the value sometimes quoted), else in the plain listing.
+st="$(tmsh -q show cm sync-status field-fmt 2>/dev/null | sed -n 's/^ *details\.[0-9]*\.details "\{0,1\}\([^ "]*\) (\([^)]*\)): .*/DGSTATUS|\1|\2/p')"
+if [ -z "$st" ]; then
+  st="$(tmsh -q show cm sync-status 2>/dev/null | sed -n -e 's/^Details *//' -e 's/^ *\([^ :()][^ :()]*\) (\([^)]*\)): .*/DGSTATUS|\1|\2/p')"
+fi
+[ -n "$st" ] && printf '%s\n' "$st"
 tmsh -q show cm device-group field-fmt 2>/dev/null | awk '
   $1 == "cm" && $2 == "device-group-device" { k = $3; o = ""; next }
   $1 == "commit-id-originator" { o = $2 }
@@ -1162,7 +1201,18 @@ if tmsh -q list auth partition "$PART" 2>&1 | grep -q '^auth partition'; then
 else
   echo "PARTITION|MISSING"
 fi
+srv=0
 for p in "$@"; do
+  if [ "$p" = --server ]; then srv=1; continue; fi
+  if [ "$srv" = 1 ]; then
+    # A server-ssl profile has one certificate and key of its own (no entries).
+    out="$(tmsh -q list ltm profile server-ssl "$p" cert chain key passphrase 2>/dev/null)" || out=""
+    if [ -z "$out" ]; then echo "SPROFILE|$p|MISSING"; continue; fi
+    printf '%s\n' "$out" | awk -v P="$p" '
+      $1 == "cert" { c = $2 } $1 == "chain" { h = $2 } $1 == "key" { k = $2 } $1 == "passphrase" { pp = $2 }
+      END { print "SPROFILE|" P "|OK|" (c == "" ? "none" : c) "|" (h == "" ? "none" : h) "|" (k == "" ? "none" : k) "|" (pp == "" ? "none" : pp) }'
+    continue
+  fi
   out="$(tmsh -q list ltm profile client-ssl "$p" inherit-certkeychain cert-key-chain 2>/dev/null)" || out=""
   if [ -z "$out" ]; then echo "PROFILE|$p|MISSING"; continue; fi
   inh="$(printf '%s\n' "$out" | awk '$1=="inherit-certkeychain"{print $2}')"
@@ -1232,6 +1282,7 @@ define R_BACKUP <<'REMOTE_EOF'
 # (needs R_LIB) args: BDIR TS SPEC...
 #   SPEC = meta:KEY=VALUE | keep-cert:NAME | keep-key:NAME | fix-cert:NAME | fix-key:NAME
 #        | absent-cert:NAME | absent-key:NAME | bind:PROFILE:ENTRY:CERT:CHAIN:KEY
+#        | sbind:SERVER-SSL-PROFILE:CERT:CHAIN:KEY
 # keep-*    the old object stays on the BIG-IP; restore reinstalls it only if missing
 # fix-*     the object will be overwritten in place; restore always reinstalls it
 # absent-*  the object does not exist yet; restore deletes it if it exists then
@@ -1276,6 +1327,10 @@ for spec in "$@"; do
       IFS=: read -r _ p e c h k <<< "$spec"
       echo "bind|$p|$e|$c|$h|$k" >> "$BDIR/INVENTORY"
       printf 'modify ltm profile client-ssl %s cert-key-chain modify { %s { cert %s chain %s key %s } }\n' "$p" "$e" "$c" "$h" "$k" >> "$TXN" ;;
+    sbind)
+      IFS=: read -r _ p c h k <<< "$spec"
+      echo "sbind|$p|$c|$h|$k" >> "$BDIR/INVENTORY"
+      printf 'modify ltm profile server-ssl %s cert %s chain %s key %s\n' "$p" "$c" "$h" "$k" >> "$TXN" ;;
     *)
       echo "ERR|unknown backup item $kind"; exit 1 ;;
   esac
@@ -1377,15 +1432,20 @@ done
 REMOTE_EOF
 
 define R_TXN <<'REMOTE_EOF'
-# args: bind:PROFILE:ENTRY:CERT:CHAIN:KEY ...   (one transaction for all of them)
+# args: bind:PROFILE:ENTRY:CERT:CHAIN:KEY | sbind:SERVER-SSL-PROFILE:CERT:CHAIN:KEY ...
+# (one transaction for all of them)
 out="$( for spec in "$@"; do
-  IFS=: read -r _ p e c h k <<< "$spec"
-  printf 'modify ltm profile client-ssl %s cert-key-chain modify { %s { cert %s chain %s key %s } }
-' "$p" "$e" "$c" "$h" "$k"
+  case "$spec" in
+    sbind:*)
+      IFS=: read -r _ p c h k <<< "$spec"
+      printf 'modify ltm profile server-ssl %s cert %s chain %s key %s\n' "$p" "$c" "$h" "$k" ;;
+    *)
+      IFS=: read -r _ p e c h k <<< "$spec"
+      printf 'modify ltm profile client-ssl %s cert-key-chain modify { %s { cert %s chain %s key %s } }\n' "$p" "$e" "$c" "$h" "$k" ;;
+  esac
 done | run_txn )"
 rc=$?
-printf '%s' "$out" | tr '
-|' '  ' | head -c 600 | sed 's/^/TXNOUT|/'; echo
+printf '%s' "$out" | tr '\n|' '  ' | head -c 600 | sed 's/^/TXNOUT|/'; echo
 if [ $rc -ne 0 ]; then echo "TXN|FAILED"; exit 1; fi
 if ! tmsh_ok save sys config; then echo "SAVE|FAILED"; exit 2; fi
 echo "TXN|OK"
@@ -1575,8 +1635,12 @@ fi
 REMOTE_EOF
 
 define R_SYNCSTATE <<'REMOTE_EOF'
-# The sync status of every device group, and each member's last commit id.
-tmsh -q show cm sync-status field-fmt 2>/dev/null | sed -n 's/^ *details\.[0-9]*\.details \([^ ]*\) (\([^)]*\)): .*/DGSTATUS|\1|\2/p'
+# The sync status of every device group (as in R_PROBE), and each member's last commit id.
+st="$(tmsh -q show cm sync-status field-fmt 2>/dev/null | sed -n 's/^ *details\.[0-9]*\.details "\{0,1\}\([^ "]*\) (\([^)]*\)): .*/DGSTATUS|\1|\2/p')"
+if [ -z "$st" ]; then
+  st="$(tmsh -q show cm sync-status 2>/dev/null | sed -n -e 's/^Details *//' -e 's/^ *\([^ :()][^ :()]*\) (\([^)]*\)): .*/DGSTATUS|\1|\2/p')"
+fi
+[ -n "$st" ] && printf '%s\n' "$st"
 tmsh -q show cm device-group field-fmt 2>/dev/null | awk '
   $1 == "cm" && $2 == "device-group-device" { k = $3; o = ""; next }
   $1 == "commit-id-originator" { o = $2 }
@@ -1594,8 +1658,9 @@ echo "SYNC|STARTED"
 REMOTE_EOF
 
 define R_DISCOVER <<'REMOTE_EOF'
-# Every client-ssl profile entry in every partition, the virtual servers and the
-# profiles they use, and the details of every certificate object.
+# Every client-ssl profile entry and server-ssl profile in every partition, the
+# virtual servers and the profiles they use, and the details of every certificate
+# object.
 # ("cd /" makes recursive listings span partitions; names then print as Partition/name.)
 #   DP|/Part/profile|entry|cert|chain|key|inherit
 #   VS|/Part/virtual|destination|/Part/profile,...
@@ -1619,6 +1684,12 @@ printf '%s\n' 'cd /' 'list ltm virtual recursive destination profiles' | tmsh -q
   inp && /^    \}/ { inp = 0; next }
   inp && /^        [^ ]+ \{/ { pl = pl (pl == "" ? "" : ",") "/" $1 }
   END { flush() }'
+# every server-ssl profile:  DS|/Part/profile|cert|chain|key
+for p in $(printf '%s\n' 'cd /' 'list ltm profile server-ssl one-line recursive' | tmsh -q 2>/dev/null | awk '{print $4}'); do
+  tmsh -q list ltm profile server-ssl "/$p" cert chain key 2>/dev/null | awk -v P="/$p" '
+    $1 == "cert" { c = $2 } $1 == "chain" { h = $2 } $1 == "key" { k = $2 }
+    END { print "DS|" P "|" (c == "" ? "none" : c) "|" (h == "" ? "none" : h) "|" (k == "" ? "none" : k) }'
+done
 # every certificate object (used by a profile or not), in one listing
 printf '%s\n' 'cd /' 'list sys file ssl-cert recursive fingerprint expiration-date subject' | tmsh -q 2>/dev/null | awk '
   function flush() { if (n != "") print "CERT|/" n "|" f "|" x "|" c }
@@ -1768,7 +1839,9 @@ J_AUTOROLL=yes J_FIXED=no J_VUNREACH=warn J_VFROM=f5 J_FP="" J_MODE=""
 # have left) its previous state. J_UNKNOWN: a step's outcome could not be read
 # back, so even a verified rollback is reported CRITICAL.
 J_RC=0 J_MSG="" J_RESULT="" J_CHANGED=0 J_UNKNOWN=0 J_BDIR_R="" J_BDIR_L=""
-declare -a J_PROF=() J_VERIFY=() J_TARGETS=() J_CREATED=()
+# J_TARGETS: client-ssl entries "PROFILE|ENTRY|CERT|CHAIN|KEY";
+# J_STARGETS: server-ssl profiles "PROFILE|CERT|CHAIN|KEY" (they have no entries).
+declare -a J_PROF=() J_SPROF=() J_VERIFY=() J_TARGETS=() J_STARGETS=() J_CREATED=()
 X_VERSION="" X_PHASE="" X_LASTLOAD="" X_FAILOVER="" X_SYNC="" X_PARTITION="" X_SELF=""
 # Device groups as read by the probe: type, auto-sync, members (comma separated),
 # sync status, and each "GROUP:DEVICE" member's last commit id.
@@ -1778,8 +1851,8 @@ declare -A DG_TYPE=() DG_AUTO=() DG_MEM=() DG_STAT=() DG_CID=()
 # for its peers: PEER_DONE["DEPLOY|DEVICE"] = "synced|F5" "uptodate|F5" "failed|F5".
 J_SYNC_G="" J_SYNC_PRE=0 J_SYNC_BASE="" SYNC_ERR="" PEER_PASS=0
 declare -A PEER_DONE=()
-declare -A PR_STATE=() PR_INH=() OBJ_FP=() OBJ_EXP=() OBJ_OK=() OBJ_KEYPUB=() OBJ_CERTS=()
-declare -a ENT_LIST=()
+declare -A PR_STATE=() PR_INH=() SPR_STATE=() OBJ_FP=() OBJ_EXP=() OBJ_OK=() OBJ_KEYPUB=() OBJ_CERTS=()
+declare -a ENT_LIST=() SPR_LIST=()
 LAST_TS=""
 
 job_fail() {   # job_fail CODE MESSAGE  (always returns 1)
@@ -1814,11 +1887,12 @@ job_init() {   # job_init DEPLOY F5NAME
   J_VUNREACH="$(eff verify_unreachable "$sd")"
   J_VFROM="$(eff verify_from "$sd")"
   J_RC=0; J_MSG=""; J_RESULT=""; J_CHANGED=0; J_UNKNOWN=0; J_BDIR_R=""; J_BDIR_L=""
-  J_PROF=(); J_VERIFY=(); J_TARGETS=(); J_CREATED=()
+  J_PROF=(); J_SPROF=(); J_VERIFY=(); J_TARGETS=(); J_STARGETS=(); J_CREATED=()
   J_SYNC_G=""; J_SYNC_PRE=0; J_SYNC_BASE=""; SYNC_ERR=""
   while IFS= read -r line; do [[ -n "$line" ]] && J_PROF+=("$line"); done <<<"${CFG[$sd|profile]-}"
+  while IFS= read -r line; do [[ -n "$line" ]] && J_SPROF+=("$line"); done <<<"${CFG[$sd|server_profile]-}"
   while IFS= read -r line; do [[ -n "$line" ]] && J_VERIFY+=("$line"); done <<<"${CFG[$sd|verify]-}"
-  if (( ${#J_PROF[@]} > 0 )); then J_MODE=atomic; else J_MODE=objects; fi
+  if (( ${#J_PROF[@]} + ${#J_SPROF[@]} > 0 )); then J_MODE=atomic; else J_MODE=objects; fi
   f5_load "$f"
   J_PART="$F5_PART"
   # The new certificate's fingerprint. Empty for a restore (--rollback), which
@@ -1840,17 +1914,23 @@ job_probe() {
   local -a pn=()
   local sp
   for sp in ${J_PROF[@]+"${J_PROF[@]}"}; do pn+=("$(profile_fq "${sp%%:*}")"); done
+  if (( ${#J_SPROF[@]} > 0 )); then
+    pn+=(--server)
+    for sp in "${J_SPROF[@]}"; do pn+=("$(profile_fq "$sp")"); done
+  fi
   job_probe_profiles ${pn[@]+"${pn[@]}"}
 }
 
-job_probe_profiles() {   # job_probe_profiles PROFILE...   (fully qualified or Common names)
+# job_probe_profiles [CLIENT-SSL-PROFILE...] [--server SERVER-SSL-PROFILE...]
+# (fully qualified or Common names)
+job_probe_profiles() {
   local out rc=0 tag a b c d e f nc nh nk bad=0
   out="$(f5_sh "${R_PROBE}" "${F5_PART}" "$@")" || rc=$?
   if (( rc != 0 )); then
     job_fail "${EX_ERR}" "cannot read the BIG-IP (ssh/tmsh failed, rc=${rc}): $(remote_err)"; return 1
   fi
   X_VERSION=""; X_PHASE=""; X_LASTLOAD=""; X_FAILOVER=""; X_SYNC=""; X_PARTITION=""
-  PR_STATE=(); PR_INH=(); ENT_LIST=()
+  PR_STATE=(); PR_INH=(); ENT_LIST=(); SPR_STATE=(); SPR_LIST=()
   parse_sync_lines "$out"
   while IFS='|' read -r tag a b c d e f; do
     case "$tag" in
@@ -1864,6 +1944,17 @@ job_probe_profiles() {   # job_probe_profiles PROFILE...   (fully qualified or C
         nc="$(norm_name "$c")"; nh="$(norm_name "$d")"; nk="$(norm_name "$e")"
         if safe_obj "$a" && safe_obj "$b" && safe_obj "$nc" && safe_obj "$nh" && safe_obj "$nk"; then
           ENT_LIST+=("${a}|${b}|${nc}|${nh}|${nk}|${f}")
+        else
+          bad=1
+        fi ;;
+      SPROFILE)
+        # SPROFILE|profile|OK|cert|chain|key|passphrase   or   SPROFILE|profile|MISSING
+        safe_obj "$a" || { bad=1; continue; }
+        SPR_STATE[$a]="$b"
+        [[ "$b" == OK ]] || continue
+        nc="$(norm_name "$c")"; nh="$(norm_name "$d")"; nk="$(norm_name "$e")"
+        if safe_obj "$nc" && safe_obj "$nh" && safe_obj "$nk"; then
+          SPR_LIST+=("${a}|${nc}|${nh}|${nk}|${f}")
         else
           bad=1
         fi ;;
@@ -2142,6 +2233,23 @@ job_select_targets() {
     fi
     J_TARGETS+=("${p}|${en}|${c}|${h}|${k}")
   done
+  J_STARGETS=()
+  for sp in ${J_SPROF[@]+"${J_SPROF[@]}"}; do
+    p="$(profile_fq "$sp")"
+    if [[ "${SPR_STATE[$p]:-}" != OK ]]; then job_fail "${EX_ERR}" "server-ssl profile '${p}' does not exist on the BIG-IP"; return 1; fi
+    pick=""
+    for ent in ${SPR_LIST[@]+"${SPR_LIST[@]}"}; do
+      if [[ "${ent%%|*}" == "$p" ]]; then pick="$ent"; fi
+    done
+    IFS='|' read -r _ c h k pp <<<"$pick"
+    if [[ -z "$pick" || "$c" == none || "$k" == none ]]; then
+      job_fail "${EX_ERR}" "server-ssl profile '${p}' has no certificate and key of its own (cert ${c:-none}, key ${k:-none}), so there is nothing to replace; set them once by hand (tmsh modify ltm profile server-ssl ${p} cert CERT key KEY), or remove it from server_profile"; return 1
+    fi
+    if [[ -n "$pp" && "$pp" != none ]]; then
+      job_fail "${EX_ERR}" "server-ssl profile '${p}' has a key passphrase set; passphrase-protected keys are not supported"; return 1
+    fi
+    J_STARGETS+=("${p}|${c}|${h}|${k}")
+  done
   return 0
 }
 
@@ -2157,6 +2265,11 @@ job_objinfo() {
   OBJ_FP=(); OBJ_EXP=(); OBJ_OK=(); OBJ_KEYPUB=(); OBJ_CERTS=()
   for t in ${J_TARGETS[@]+"${J_TARGETS[@]}"}; do
     IFS='|' read -r _ _ c h k <<<"$t"
+    specs+=("cert:${c}" "key:${k}")
+    if [[ "$h" != none ]]; then specs+=("cert:${h}"); fi
+  done
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do
+    IFS='|' read -r _ c h k <<<"$t"
     specs+=("cert:${c}" "key:${k}")
     if [[ "$h" != none ]]; then specs+=("cert:${h}"); fi
   done
@@ -2215,6 +2328,10 @@ job_is_current() {
     IFS='|' read -r _ _ c _ <<<"$t"
     [[ "${OBJ_FP[$c]:-}" == "$J_FP" ]] || return 1
   done
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do
+    IFS='|' read -r _ c _ <<<"$t"
+    [[ "${OBJ_FP[$c]:-}" == "$J_FP" ]] || return 1
+  done
   if [[ "$J_MODE" == objects || "$J_FIXED" == yes ]]; then fixed_is_current || return 1; fi
   return 0
 }
@@ -2226,6 +2343,12 @@ job_report_state() {
     fp="${OBJ_FP[$c]:-}"
     if [[ "$fp" == "$J_FP" ]]; then state="up to date"; else state="OUT OF DATE"; fi
     info "${p} / ${e}: uses ${c}, expires $(hex_to_date "${OBJ_EXP[$c]:-0}"), ${state}"
+  done
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do
+    IFS='|' read -r p c h k <<<"$t"
+    fp="${OBJ_FP[$c]:-}"
+    if [[ "$fp" == "$J_FP" ]]; then state="up to date"; else state="OUT OF DATE"; fi
+    info "server-ssl ${p}: uses ${c}, expires $(hex_to_date "${OBJ_EXP[$c]:-0}"), ${state}"
   done
   if [[ "$J_MODE" == objects || "$J_FIXED" == yes ]]; then
     c="$(fixed_cert_obj)"
@@ -2255,6 +2378,12 @@ job_backup() {
     if [[ "$seen" != *" cert:${c} "* ]]; then specs+=("keep-cert:${c}"); expect+=("obj|keep|cert|${c}"); seen+="cert:${c} "; fi
     if [[ "$h" != none && "$seen" != *" cert:${h} "* ]]; then specs+=("keep-cert:${h}"); expect+=("obj|keep|cert|${h}"); seen+="cert:${h} "; fi
   done
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do
+    IFS='|' read -r p c h k <<<"$t"
+    if [[ "$seen" != *" key:${k} "* ]]; then specs+=("keep-key:${k}"); expect+=("obj|keep|key|${k}"); seen+="key:${k} "; fi
+    if [[ "$seen" != *" cert:${c} "* ]]; then specs+=("keep-cert:${c}"); expect+=("obj|keep|cert|${c}"); seen+="cert:${c} "; fi
+    if [[ "$h" != none && "$seen" != *" cert:${h} "* ]]; then specs+=("keep-cert:${h}"); expect+=("obj|keep|cert|${h}"); seen+="cert:${h} "; fi
+  done
   if [[ "$J_MODE" == objects || "$J_FIXED" == yes ]]; then
     for o in "key:$(fixed_key_obj)" "cert:$(fixed_cert_obj)" "cert:$(fixed_chain_obj)" "cert:$(fixed_full_obj)"; do
       kind="${o%%:*}"; name="${o#*:}"
@@ -2266,6 +2395,7 @@ job_backup() {
     done
   fi
   for t in ${J_TARGETS[@]+"${J_TARGETS[@]}"}; do specs+=("bind:${t//|/:}"); expect+=("bind|${t}"); done
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do specs+=("sbind:${t//|/:}"); expect+=("sbind|${t}"); done
 
   info "backing up current state to ${F5_HOST}:${root}/${J_TS}/ and ${J_BDIR_L}/"
   mut_begin
@@ -2299,17 +2429,18 @@ job_backup() {
   return 0
 }
 
-# Read a backup set's INVENTORY into INV_BIND ("p|e|c|h|k"), INV_OBJ
-# ("mode|kind|name|file"), INV_ABSENT ("kind|name") and INV_ITEMS (normalised
-# lines for comparison). A set written by 2.0.0 has no INVENTORY: its contents
-# are then read from the restore script it carries (INV_LEGACY=1).
-declare -a INV_BIND=() INV_OBJ=() INV_ABSENT=() INV_ITEMS=()
+# Read a backup set's INVENTORY into INV_BIND ("p|e|c|h|k"), INV_SBIND (server-ssl,
+# "p|c|h|k"), INV_OBJ ("mode|kind|name|file"), INV_ABSENT ("kind|name") and
+# INV_ITEMS (normalised lines for comparison). A set written by 2.0.0 has no
+# INVENTORY: its contents are then read from the restore script it carries
+# (INV_LEGACY=1).
+declare -a INV_BIND=() INV_SBIND=() INV_OBJ=() INV_ABSENT=() INV_ITEMS=()
 INV_LEGACY=0
 VB_ERR=""
 inv_name_ok() { safe_obj "$1"; }
 parse_inventory() {   # parse_inventory DIR TS
   local dir="$1" ts="$2" line t1 t2 t3 t4 t5 t6 rx_e rx_b
-  INV_BIND=(); INV_OBJ=(); INV_ABSENT=(); INV_ITEMS=(); INV_LEGACY=0
+  INV_BIND=(); INV_SBIND=(); INV_OBJ=(); INV_ABSENT=(); INV_ITEMS=(); INV_LEGACY=0
   if [[ -f "${dir}/INVENTORY" ]]; then
     while IFS= read -r line || [[ -n "$line" ]]; do
       [[ -n "$line" ]] || continue
@@ -2327,6 +2458,11 @@ parse_inventory() {   # parse_inventory DIR TS
             && inv_name_ok "$t4" && { [[ "$t5" == none ]] || inv_name_ok "$t5"; } && inv_name_ok "$t6" \
             || { VB_ERR="bad INVENTORY line"; return 1; }
           INV_BIND+=("${t2}|${t3}|${t4}|${t5}|${t6}"); INV_ITEMS+=("bind|${t2}|${t3}|${t4}|${t5}|${t6}") ;;
+        sbind)
+          [[ "$line" =~ ^sbind\|[^|]+\|[^|]+\|[^|]+\|[^|]+$ ]] && inv_name_ok "$t2" \
+            && inv_name_ok "$t3" && { [[ "$t4" == none ]] || inv_name_ok "$t4"; } && inv_name_ok "$t5" \
+            || { VB_ERR="bad INVENTORY line"; return 1; }
+          INV_SBIND+=("${t2}|${t3}|${t4}|${t5}"); INV_ITEMS+=("sbind|${t2}|${t3}|${t4}|${t5}") ;;
         *) VB_ERR="bad INVENTORY line"; return 1 ;;
       esac
     done <"${dir}/INVENTORY"
@@ -2582,11 +2718,15 @@ job_switch_profiles() {
   v_chain="none"
   if [[ "${CERT_HAVE_CHAIN[$J_CERT]}" == 1 ]]; then v_chain="$(qual "${J_PREFIX}-chain-${J_TS}.pem")"; fi
   local -a specs=()
-  for t in "${J_TARGETS[@]}"; do
+  for t in ${J_TARGETS[@]+"${J_TARGETS[@]}"}; do
     IFS='|' read -r p e _ _ _ <<<"$t"
     specs+=("bind:${p}:${e}:${v_cert}:${v_chain}:${v_key}")
   done
-  info "switching ${#specs[@]} profile entr$( (( ${#specs[@]} == 1 )) && printf 'y' || printf 'ies') in a single transaction"
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do
+    IFS='|' read -r p _ <<<"$t"
+    specs+=("sbind:${p}:${v_cert}:${v_chain}:${v_key}")
+  done
+  info "switching ${#J_TARGETS[@]} client-ssl profile entr$( (( ${#J_TARGETS[@]} == 1 )) && printf 'y' || printf 'ies')$( (( ${#J_STARGETS[@]} > 0 )) && printf ' and %s server-ssl profile(s)' "${#J_STARGETS[@]}") in a single transaction"
   # From the moment the transaction is dispatched the BIG-IP may have changed,
   # whatever the reply says (or fails to say), until shown otherwise.
   J_CHANGED=1
@@ -2622,7 +2762,9 @@ job_switch_profiles() {
   fi
   # The step reported a failure. tmsh transactions are all-or-nothing, but that is
   # confirmed on the device rather than assumed.
-  if check_bindings ${J_TARGETS[@]+"${J_TARGETS[@]}"}; then
+  local -a before=(${J_TARGETS[@]+"${J_TARGETS[@]}"})
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do before+=("=srv|${t}"); done
+  if check_bindings ${before[@]+"${before[@]}"}; then
     J_CHANGED=0
     job_fail "${EX_ERR}" "the tmsh transaction failed; every profile is confirmed unchanged. ${txnout:+BIG-IP said: ${txnout}}"
     job_remove_created || true
@@ -2632,16 +2774,40 @@ job_switch_profiles() {
   return 1
 }
 
-# check_bindings "PROFILE|ENTRY|CERT|CHAIN|KEY"...
-# Re-reads those profiles. Succeeds only if every profile exists, has exactly one
-# entry of that name, and that entry uses exactly that cert, chain and key.
+# check_bindings ITEM...
+#   "PROFILE|ENTRY|CERT|CHAIN|KEY"      a client-ssl cert-key-chain entry
+#   "=srv|PROFILE|CERT|CHAIN|KEY"       a server-ssl profile
+# Re-reads those profiles. Succeeds only if every profile exists, every client-ssl
+# profile has exactly one entry of that name, and that entry (or the server-ssl
+# profile) uses exactly that cert, chain and key.
 check_bindings() {
-  local -a profs=()
+  local -a profs=() sprofs=() args=()
   local x p e c h k ent ep en ec eh ek n bad=0
   (( $# > 0 )) || return 0
-  for x in "$@"; do p="${x%%|*}"; in_list "$p" ${profs[@]+"${profs[@]}"} || profs+=("$p"); done
-  job_probe_profiles "${profs[@]}" || return 1
   for x in "$@"; do
+    if [[ "$x" == "=srv|"* ]]; then
+      x="${x#=srv|}"; p="${x%%|*}"; in_list "$p" ${sprofs[@]+"${sprofs[@]}"} || sprofs+=("$p")
+    else
+      p="${x%%|*}"; in_list "$p" ${profs[@]+"${profs[@]}"} || profs+=("$p")
+    fi
+  done
+  args=(${profs[@]+"${profs[@]}"})
+  if (( ${#sprofs[@]} > 0 )); then args+=(--server "${sprofs[@]}"); fi
+  job_probe_profiles ${args[@]+"${args[@]}"} || return 1
+  for x in "$@"; do
+    if [[ "$x" == "=srv|"* ]]; then
+      IFS='|' read -r _ p c h k <<<"$x"
+      if [[ "${SPR_STATE[$p]:-}" != OK ]]; then warn "server-ssl profile ${p} does not exist"; bad=1; continue; fi
+      n=0
+      for ent in ${SPR_LIST[@]+"${SPR_LIST[@]}"}; do
+        IFS='|' read -r ep ec eh ek _ <<<"$ent"
+        [[ "$ep" == "$p" ]] || continue
+        n=$((n + 1))
+        if [[ "$ec" != "$(norm_name "$c")" || "$eh" != "$(norm_name "$h")" || "$ek" != "$(norm_name "$k")" ]]; then bad=1; fi
+      done
+      if (( n != 1 )); then warn "server-ssl profile ${p} was not read back"; bad=1; fi
+      continue
+    fi
     IFS='|' read -r p e c h k <<<"$x"
     if [[ "${PR_STATE[$p]:-}" != OK ]]; then warn "profile ${p} does not exist"; bad=1; continue; fi
     n=0
@@ -2664,11 +2830,15 @@ job_verify_bindings() {
   v_cert="$(norm_name "$(qual "${J_PREFIX}-cert-${J_TS}.pem")")"
   v_chain="none"
   if [[ "${CERT_HAVE_CHAIN[$J_CERT]}" == 1 ]]; then v_chain="$(norm_name "$(qual "${J_PREFIX}-chain-${J_TS}.pem")")"; fi
-  for t in "${J_TARGETS[@]}"; do
+  for t in ${J_TARGETS[@]+"${J_TARGETS[@]}"}; do
     IFS='|' read -r p e _ _ _ <<<"$t"
     wantb+=("${p}|${e}|${v_cert}|${v_chain}|${v_key}")
   done
-  check_bindings "${wantb[@]}"
+  for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do
+    IFS='|' read -r p _ <<<"$t"
+    wantb+=("=srv|${p}|${v_cert}|${v_chain}|${v_key}")
+  done
+  check_bindings ${wantb[@]+"${wantb[@]}"}
 }
 
 # Returns 0 when every endpoint serves the new certificate; 1 on a mismatch (or
@@ -2783,7 +2953,9 @@ restore_and_verify() {
   fi
 
   # Verify, whatever the script said: the device is the authority.
-  if (( ${#INV_BIND[@]} > 0 )) && ! check_bindings "${INV_BIND[@]}"; then
+  local -a binds=(${INV_BIND[@]+"${INV_BIND[@]}"})
+  for x in ${INV_SBIND[@]+"${INV_SBIND[@]}"}; do binds+=("=srv|${x}"); done
+  if (( ${#binds[@]} > 0 )) && ! check_bindings "${binds[@]}"; then
     err "after the restore, the profiles do not match their previous bindings"; return 1
   fi
   for x in ${INV_OBJ[@]+"${INV_OBJ[@]}"}; do
@@ -2940,7 +3112,8 @@ job_print_plan() {
   info "  1. back up the current objects to ${F5_HOST}:${F5_BACKUP_ROOT}/${J_PREFIX}/${J_TS}/ and ${F5_BACKUP_LOCAL}/${J_TS}/"
   if [[ "$J_MODE" == atomic ]]; then
     info "  2. install ${J_PREFIX}-cert-${J_TS}.pem, ${J_PREFIX}-privkey-${J_TS}.pem$( [[ "${CERT_HAVE_CHAIN[$J_CERT]}" == 1 ]] && printf ', %s-chain-%s.pem' "$J_PREFIX" "$J_TS")"
-    for t in "${J_TARGETS[@]}"; do IFS='|' read -r p e _ <<<"$t"; info "  3. repoint ${p} / ${e}"; done
+    for t in ${J_TARGETS[@]+"${J_TARGETS[@]}"}; do IFS='|' read -r p e _ <<<"$t"; info "  3. repoint ${p} / ${e}"; done
+    for t in ${J_STARGETS[@]+"${J_STARGETS[@]}"}; do IFS='|' read -r p _ <<<"$t"; info "  3. repoint server-ssl ${p}"; done
     info "     (all in one transaction, then: tmsh save sys config)"
     if [[ "$J_FIXED" == yes ]]; then info "  4. refresh the fixed-name objects ${J_PREFIX}-{cert,chain,fullchain,privkey}.pem"; fi
   else
@@ -3271,27 +3444,20 @@ action_list() {
   for d in ${DEPLOYS[@]+"${DEPLOYS[@]}"}; do
     if (( filtered )) && [[ -z "${chosen[$d]+x}" ]]; then continue; fi
     s="deploy:${d}"
-    printf 'deployment %s%s
-' "$d" "$([[ "$(eff_bool enabled "$s")" == yes ]] || printf '  (DISABLED)')"
-    printf '    env         %s
-' "${CFG[$s|env]:--}"
-    printf '    certificate %s (object prefix %s)
-' "${CFG[$s|cert]}" "$(cert_prefix "${CFG[$s|cert]}")"
+    printf 'deployment %s%s\n' "$d" "$([[ "$(eff_bool enabled "$s")" == yes ]] || printf '  (DISABLED)')"
+    printf '    env         %s\n' "${CFG[$s|env]:--}"
+    printf '    certificate %s (object prefix %s)\n' "${CFG[$s|cert]}" "$(cert_prefix "${CFG[$s|cert]}")"
     for f5n in $(deploy_f5s "$d"); do
       if (( ${#SEL_F5[@]} > 0 )) && ! in_list "$f5n" "${SEL_F5[@]}"; then continue; fi
-      printf '    BIG-IP      %s -> %s@%s:%s, partition %s
-' "$f5n" "$(eff user "f5:${f5n}")" "${CFG[f5:${f5n}|host]}" "$(eff port "f5:${f5n}")" "$(eff partition "f5:${f5n}")"
+      printf '    BIG-IP      %s -> %s@%s:%s, partition %s\n' "$f5n" "$(eff user "f5:${f5n}")" "${CFG[f5:${f5n}|host]}" "$(eff port "f5:${f5n}")" "$(eff partition "f5:${f5n}")"
     done
     prof="${CFG[$s|profile]-}"
-    if [[ -n "$prof" ]]; then printf '    profiles    %s
-' "${prof//$'
-'/, }"; else printf '    profiles    (none: only the fixed-name objects are replaced)
-'; fi
+    if [[ -n "$prof" ]]; then printf '    profiles    %s\n' "${prof//$'\n'/, }"; fi
+    prof="${CFG[$s|server_profile]-}"
+    if [[ -n "$prof" ]]; then printf '    server-ssl  %s\n' "${prof//$'\n'/, }"; fi
+    if [[ -z "${CFG[$s|profile]-}${CFG[$s|server_profile]-}" ]]; then printf '    profiles    (none: only the fixed-name objects are replaced)\n'; fi
     ver="${CFG[$s|verify]-}"
-    if [[ -n "$ver" ]]; then printf '    verify      %s (from %s)
-' "${ver//$'
-'/, }" "$(eff verify_from "$s")"; else printf '    verify      (none)
-'; fi
+    if [[ -n "$ver" ]]; then printf '    verify      %s (from %s)\n' "${ver//$'\n'/, }" "$(eff verify_from "$s")"; else printf '    verify      (none)\n'; fi
   done
   return 0
 }
@@ -3311,7 +3477,9 @@ dest_hostport() {   # dest_hostport DESTINATION
 # Discovery results, per BIG-IP name: D_SELF, D_FO (failover state), D_VER, and
 # rows. D_PAIR is the device-group key that links the units of one pair.
 declare -A D_SELF=() D_FO=() D_VER=() D_PAIR=() D_NENT=()
-declare -a D_ROWS=() D_VS=() D_CERTS=()
+# D_ROWS "F5|PROFILE|ENTRY|CERT|CHAIN|KEY" (client-ssl), D_SROWS "S|F5|PROFILE|CERT|CHAIN|KEY"
+# (server-ssl), D_VS "F5|PROFILE|VIRTUAL|HOST:PORT", D_CERTS "F5|CERT|FP|EXPIRY|CN".
+declare -a D_ROWS=() D_SROWS=() D_VS=() D_CERTS=()
 
 discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_ROWS/D_VS/D_CERTS
   local f5n="$1" out rc=0 tag a b c d e f g key m pa
@@ -3384,6 +3552,19 @@ discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_RO
     rows+=("${pa}|${b}|${ca}|${ha}|${ka}")
     D_ROWS+=("${f5n}|${pa}|${b}|${ca}|${ha}|${ka}")
   done <<<"$out"
+  local -a srows=()
+  local n_sdef=0
+  while IFS='|' read -r tag a b c d; do
+    [[ "$tag" == DS ]] || continue
+    pa="$(norm_name "$a")"; ca="$(norm_name "$b")"; ha="$(norm_name "$c")"; ka="$(norm_name "$d")"
+    if ! safe_obj "$pa" || ! safe_obj "$ca" || ! safe_obj "$ha" || ! safe_obj "$ka"; then
+      skipped=$((skipped + 1)); continue
+    fi
+    # most server-ssl profiles present no certificate of their own
+    if [[ "$ca" == none || "$ka" == none || "$ca" == default.crt ]]; then n_sdef=$((n_sdef + 1)); continue; fi
+    srows+=("${pa}|${ca}|${ha}|${ka}")
+    D_SROWS+=("S|${f5n}|${pa}|${ca}|${ha}|${ka}")
+  done <<<"$out"
   echo
   local r p en cc hh kk
   for r in ${rows[@]+"${rows[@]}"}; do
@@ -3400,9 +3581,24 @@ discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_RO
   if (( n_def > 0 )); then
     printf '   %d profile entr%s use the default certificate or inherit it, and are not listed: %s\n' "$n_def" "$( (( n_def == 1 )) && printf 'y' || printf 'ies')" "$defs" | sanitize | cut -c1-400
   fi
-  # Certificates that no client-ssl profile uses (as certificate or chain).
+  if (( ${#srows[@]} > 0 )); then echo; fi
+  for r in ${srows[@]+"${srows[@]}"}; do
+    IFS='|' read -r p cc hh kk <<<"$r"
+    {
+      printf '   server-ssl profile %s\n' "$p"
+      printf '      cert   %s   %s, expires %s\n' "$cc" "${cn[$cc]:+CN ${cn[$cc]}}" "${exp[$cc]:-?}"
+      printf '      chain  %s\n' "$hh"
+      printf '      key    %s\n' "$kk"
+      printf '      used by %s\n' "${used[$p]:-(no virtual server)}"
+    } | sanitize
+  done
+  if (( n_sdef > 0 )); then
+    printf '   %d server-ssl profile(s) present no certificate of their own (not listed)\n' "$n_sdef"
+  fi
+  # Certificates that no client-ssl or server-ssl profile uses (as certificate or chain).
   local -A inuse=()
   for r in ${rows[@]+"${rows[@]}"}; do IFS='|' read -r _ _ cc hh _ <<<"$r"; inuse[$cc]=1; inuse[$hh]=1; done
+  for r in ${srows[@]+"${srows[@]}"}; do IFS='|' read -r _ cc hh _ <<<"$r"; inuse[$cc]=1; inuse[$hh]=1; done
   local -a unused=() kept=()
   for cc in $(printf '%s\n' "${!exp[@]}" | sort); do
     [[ -n "${inuse[$cc]:-}" ]] && continue
@@ -3411,7 +3607,7 @@ discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_RO
   done
   if (( ${#unused[@]} > 0 )); then
     echo
-    echo "   certificates not used by any client-ssl profile:"
+    echo "   certificates not used by any client-ssl or server-ssl profile:"
     for cc in "${unused[@]}"; do
       printf '      %-44s %s, expires %s\n' "$cc" "${cn[$cc]:+CN ${cn[$cc]}}" "${exp[$cc]:-?}" | sanitize
     done
@@ -3437,7 +3633,7 @@ action_discover() {
   for f5n in "${which[@]}"; do discover_one "$f5n" || status=1; done
   JOB_TAG=""
   echo
-  info "use these names in a [deploy:NAME] section as:  profile = PROFILE   (or PROFILE:ENTRY for multi-entry profiles)"
+  info "use these names in a [deploy:NAME] section as:  profile = PROFILE  (PROFILE:ENTRY for multi-entry profiles), and server_profile = PROFILE for server-ssl"
   if [[ -n "$WRITE_CONFIG" ]]; then
     if (( status )); then err "not writing ${WRITE_CONFIG}: a BIG-IP could not be read"; return "${EX_ERR}"; fi
     write_draft_config "$WRITE_CONFIG" "${which[@]}" || return "${EX_ERR}"
@@ -3445,23 +3641,36 @@ action_discover() {
   return "$(( status ? EX_ERR : 0 ))"
 }
 
-# A section name from an object name: www-example-cert-20260101-120000.pem -> www-example
-draft_base() {   # draft_base OBJECTNAME
+# A section name from a profile name: /Common/www-example -> www-example
+draft_name() {   # draft_name PROFILE
   local b="${1##*/}"
-  b="${b%.pem}"; b="${b%.crt}"; b="${b%.cer}"
-  b="$(printf '%s' "$b" | sed -E 's/-cert(-[0-9]{8}-[0-9]{6})?$//; s/[^A-Za-z0-9._-]+/-/g; s/^[^A-Za-z0-9]+//' | cut -c1-40)"
+  b="$(printf '%s' "$b" | sed -E 's/[^A-Za-z0-9._-]+/-/g; s/^[^A-Za-z0-9]+//' | cut -c1-40)"
   printf '%s' "${b:-cert}"
 }
 
+# Where a draft points the certificate files: certs/incoming/NAME/ beside the draft
+# (the default folder of f5-cert-sort.sh), or a placeholder if that path cannot be
+# written in the configuration.
+draft_certs_dir() {   # draft_certs_dir DRAFTFILE
+  local d
+  d="$(cd -- "$(dirname -- "$1")" 2>/dev/null && pwd -P)/certs/incoming" || d=""
+  if [[ -n "$d" ]] && is_path "$d"; then printf '%s' "$d"; else printf '/path/to/certs/incoming'; fi
+}
+
+# At most this many verify lines of a suggested deployment are active; the others
+# are written commented out.
+readonly DRAFT_VERIFY_MAX=3
+
 # Write the configuration plus suggested [cert:] and [deploy:] sections for every
-# profile entry found that no deployment covers yet. One deployment per certificate
-# and per pair (all the pair's units listed: the standby is checked after the sync),
-# disabled until reviewed.
+# client-ssl profile entry and server-ssl profile found that no deployment covers
+# yet. One deployment per certificate (by fingerprint) and per pair (all the pair's
+# units listed: the standby is checked after the sync), disabled until reviewed.
 write_draft_config() {   # write_draft_config FILE F5NAME...
   local file="$1"; shift
-  local f5n r src pairkey p en cc hh kk fp nm d covered cnv ex sni hp
+  local f5n r src pairkey p en cc hh kk fp nm d gk cnv ex sni hp part kind line certs_dir nv
   local -A pair_units=() pair_src=() cert_of_fp=() used_names=() vlines=()
   local -a pairs=() body=()
+  certs_dir="$(draft_certs_dir "$file")"
   for f5n in "$@"; do
     pairkey="${D_PAIR[$f5n]}"
     if [[ -z "${pair_units[$pairkey]+x}" ]]; then pairs+=("$pairkey"); pair_units[$pairkey]=""; fi
@@ -3471,49 +3680,53 @@ write_draft_config() {   # write_draft_config FILE F5NAME...
   for d in "${!SECT_SEEN[@]}"; do used_names[$d]=1; done
   for pairkey in "${pairs[@]}"; do
     src="${pair_src[$pairkey]}"
-    local -A by_cert=()
+    part="$(eff partition "f5:${src}")"
+    local -A by_cert=() g_obj=() c_fp=() c_ex=() c_cn=()
     local -a order=()
-    for r in ${D_ROWS[@]+"${D_ROWS[@]}"}; do
-      IFS='|' read -r f5n p en cc hh kk <<<"$r"
+    for r in ${D_CERTS[@]+"${D_CERTS[@]}"}; do
+      IFS='|' read -r f5n d fp ex cnv <<<"$r"
       [[ "$f5n" == "$src" ]] || continue
-      # already covered by a deployment for one of this pair's units?
-      covered=0
-      for d in ${DEPLOYS[@]+"${DEPLOYS[@]}"}; do
-        local u
-        for u in $(deploy_f5s "$d"); do
-          [[ ", ${pair_units[$pairkey]}," == *", ${u},"* ]] || continue
-          # a bare profile covers all its entries; PROFILE:ENTRY covers that entry only
-          while IFS= read -r line; do
-            [[ -n "$line" ]] || continue
-            [[ "$(profile_fq "${line%%:*}")" == "$(profile_fq "$p")" ]] || continue
-            if [[ "$line" != *:* || "${line#*:}" == "$en" ]]; then covered=1; fi
-          done <<<"${CFG[deploy:$d|profile]-}"
-        done
-      done
-      (( covered )) && continue
-      if [[ -z "${by_cert[$cc]+x}" ]]; then order+=("$cc"); by_cert[$cc]=""; fi
-      by_cert[$cc]+="${p}|${en}"$'\n'
+      c_fp[$d]="$fp"; c_ex[$d]="$ex"; c_cn[$d]="$cnv"
     done
-    for cc in ${order[@]+"${order[@]}"}; do
-      fp=""; cnv=""; ex=""
-      for r in ${D_CERTS[@]+"${D_CERTS[@]}"}; do
-        IFS='|' read -r f5n d fp2 ex2 cn2 <<<"$r"
-        if [[ "$f5n" == "$src" && "$d" == "$cc" ]]; then fp="$fp2"; ex="$ex2"; cnv="$cn2"; fi
-      done
+    # Group what no deployment covers yet by certificate: rows "C|PROFILE|ENTRY"
+    # (client-ssl) and "S|PROFILE" (server-ssl).
+    for r in ${D_ROWS[@]+"${D_ROWS[@]}"} ${D_SROWS[@]+"${D_SROWS[@]}"}; do
+      if [[ "$r" == S\|* ]]; then
+        IFS='|' read -r _ f5n p cc hh kk <<<"$r"; kind=S; en=""
+      else
+        IFS='|' read -r f5n p en cc hh kk <<<"$r"; kind=C
+      fi
+      [[ "$f5n" == "$src" ]] || continue
+      if [[ "$kind" == S ]]; then
+        draft_covered server_profile "$p" "" "${pair_units[$pairkey]}" "$part" && continue
+      else
+        draft_covered profile "$p" "$en" "${pair_units[$pairkey]}" "$part" && continue
+      fi
+      gk="${c_fp[$cc]:-obj:${cc}}"
+      if [[ -z "${by_cert[$gk]+x}" ]]; then order+=("$gk"); by_cert[$gk]=""; g_obj[$gk]="$cc"; fi
+      if [[ "$kind" == S ]]; then by_cert[$gk]+="S|${p}"$'\n'; else by_cert[$gk]+="C|${p}|${en}"$'\n'; fi
+    done
+    for gk in ${order[@]+"${order[@]}"}; do
+      cc="${g_obj[$gk]}"; fp="${c_fp[$cc]:-}"; ex="${c_ex[$cc]:-}"; cnv="${c_cn[$cc]:-}"
       if [[ -n "$fp" && -n "${cert_of_fp[$fp]:-}" ]]; then
         nm="${cert_of_fp[$fp]}"
       else
-        nm="$(draft_base "$cc")"
+        # Named after the first profile that uses the certificate: profile names are
+        # chosen by people; certificate object names often carry a date.
+        IFS='|' read -r _ p _ <<<"${by_cert[$gk]%%$'\n'*}"
+        nm="$(draft_name "$p")"
         local base="$nm" k=2
         while [[ -n "${used_names[cert:$nm]:-}" ]]; do nm="${base}-${k}"; k=$((k + 1)); done
         used_names[cert:$nm]=1
         [[ -n "$fp" ]] && cert_of_fp[$fp]="$nm"
         body+=("" "# Currently on ${src}: ${cc}${cnv:+, CN ${cnv}}${ex:+, expires ${ex}}"
-               "# CHANGE the three paths to where you save this certificate's files (section 5 of USER-GUIDE)."
+               "# Put this certificate's files in ${certs_dir}/${nm}/ as cert.pem, chain.pem and"
+               "# privkey.pem (f5-cert-sort.sh ${nm} FILES... does that from files of any name),"
+               "# or change the three paths. The tool names what it installs ${nm}-cert-<time>.pem etc."
                "[cert:${nm}]"
-               "cert          = /path/to/certs/${nm}/cert.pem"
-               "chain         = /path/to/certs/${nm}/chain.pem"
-               "key           = /path/to/certs/${nm}/privkey.pem"
+               "cert          = ${certs_dir}/${nm}/cert.pem"
+               "chain         = ${certs_dir}/${nm}/chain.pem"
+               "key           = ${certs_dir}/${nm}/privkey.pem"
                "object_prefix = ${nm}")
       fi
       local dn="${nm}-${src}" k=2 pl en2 multi
@@ -3535,26 +3748,39 @@ write_draft_config() {   # write_draft_config FILE F5NAME...
         fi
       fi
       body+=("[deploy:${dn}]" "enabled = no" "f5      = ${pair_units[$pairkey]}" "cert    = ${nm}")
-      vlines=()
-      while IFS='|' read -r pl en2; do
+      vlines=(); nv=0
+      local -a vbody=()
+      while IFS='|' read -r kind pl en2; do
         [[ -n "$pl" ]] || continue
+        if [[ "$kind" == S ]]; then
+          body+=("server_profile = $(draft_cfg_name "$pl" "$part")")
+          continue
+        fi
         # a profile with several entries needs the entry named
         multi="${D_NENT[$src|$pl]:-1}"
-        if (( multi > 1 )); then body+=("profile = ${pl#/Common/}:${en2}"); else body+=("profile = ${pl#/Common/}"); fi
+        if (( multi > 1 )); then body+=("profile = $(draft_cfg_name "$pl" "$part"):${en2}"); else body+=("profile = $(draft_cfg_name "$pl" "$part")"); fi
         for r in ${D_VS[@]+"${D_VS[@]}"}; do
           IFS='|' read -r f5n d _ hp <<<"$r"
           [[ "$f5n" == "$src" && "$d" == "$pl" && -n "$hp" ]] || continue
           sni=""; [[ "$cnv" =~ ^[A-Za-z0-9][A-Za-z0-9.-]*$ ]] && sni=" ${cnv}"
           [[ -n "${vlines[$hp]:-}" ]] && continue
           vlines[$hp]=1
-          body+=("verify  = ${hp}${sni}")
+          nv=$((nv + 1))
+          if (( nv <= DRAFT_VERIFY_MAX )); then vbody+=("verify  = ${hp}${sni}"); else vbody+=("#verify = ${hp}${sni}"); fi
         done
-      done <<<"${by_cert[$cc]}"
+      done <<<"${by_cert[$gk]}"
+      if (( nv > 0 )); then
+        body+=("# Each verify line is checked after the change; one that does not serve the new"
+               "# certificate rolls the change back. Keep a few that use only this profile (a virtual"
+               "# server with several client-ssl profiles may serve another one by SNI).")
+        body+=("${vbody[@]}")
+      fi
+      unset vbody
     done
-    unset by_cert order
+    unset by_cert order g_obj c_fp c_ex c_cn
   done
   if (( ${#body[@]} == 0 )); then
-    info "every profile entry found is already covered by a deployment; not writing ${file}"
+    info "every profile found is already covered by a deployment; not writing ${file}"
     return 0
   fi
   # Written to a new private file beside the target, then hard-linked to the
@@ -3568,7 +3794,9 @@ write_draft_config() {   # write_draft_config FILE F5NAME...
       echo
       echo "############################################################################"
       echo "# Suggested by ${PROG} --discover on $(date -u '+%Y-%m-%d %H:%M UTC')"
-      echo "# for every client-ssl profile entry that no deployment covered yet."
+      echo "# for every client-ssl profile entry and server-ssl profile that no deployment"
+      echo "# covered yet. When it validates, use it as your configuration (rename it to"
+      echo "# f5-cert-push.conf, or keep giving --config with its name)."
       echo "############################################################################"
       printf '%s\n' "${body[@]}"
     } > "$tmp"; then
@@ -3578,8 +3806,38 @@ write_draft_config() {   # write_draft_config FILE F5NAME...
     rm -f -- "$tmp"; err "not writing ${file}: something already exists at that name"; return 1
   fi
   rm -f -- "$tmp"
-  ok "wrote ${file}: your configuration plus the suggested sections. Edit the certificate paths, review each deployment, set enabled = yes, then: ${SELF_BIN} --config $(printf '%q' "${file}") --validate"
+  ok "wrote ${file}: your configuration plus the suggested sections. Put the certificate files in place, review each deployment, set enabled = yes, then: ${SELF_BIN} --config $(printf '%q' "${file}") --validate. When it is right, make it your configuration (for example: mv $(printf '%q' "${file}") f5-cert-push.conf)"
   return 0
+}
+
+# Is a discovered profile already managed by a deployment for one of these units?
+# Names read from the BIG-IP without a partition are in /Common; names in the
+# configuration without one are in the BIG-IP's configured partition.
+draft_covered() {   # draft_covered profile|server_profile PROFILE ENTRY "UNIT, UNIT" PARTITION
+  local key="$1" p="$2" en="$3" units="$4" part="$5" d u line lq pq
+  case "$p" in /*) pq="$p" ;; *) pq="/Common/${p}" ;; esac
+  for d in ${DEPLOYS[@]+"${DEPLOYS[@]}"}; do
+    for u in $(deploy_f5s "$d"); do
+      [[ ", ${units}," == *", ${u},"* ]] || continue
+      while IFS= read -r line; do
+        [[ -n "$line" ]] || continue
+        lq="${line%%:*}"
+        case "$lq" in /*) ;; *) lq="/${part}/${lq}" ;; esac
+        [[ "$lq" == "$pq" ]] || continue
+        # a bare client-ssl profile covers all its entries; PROFILE:ENTRY covers that entry only
+        if [[ "$key" == server_profile || "$line" != *:* || "${line#*:}" == "$en" ]]; then return 0; fi
+      done <<<"${CFG[deploy:$d|$key]-}"
+    done
+  done
+  return 1
+}
+
+# A discovered profile name as the configuration should spell it: bare when it is in
+# the BIG-IP's configured partition, /Partition/name otherwise.
+draft_cfg_name() {   # draft_cfg_name PROFILE PARTITION
+  local q
+  case "$1" in /*) q="$1" ;; *) q="/Common/$1" ;; esac
+  if [[ "$q" == "/${2}/"* ]]; then printf '%s' "${q#/"${2}"/}"; else printf '%s' "$q"; fi
 }
 
 action_list_backups() {
@@ -3615,7 +3873,7 @@ job_init_restore() {   # job_init_restore DEPLOY F5NAME SET
   J_PREFIX="$(cert_prefix "$J_CERT")"
   J_AUTOROLL=no; J_FIXED=no; J_FP=""; J_MODE=restore
   J_RC=0; J_MSG=""; J_RESULT=""; J_CHANGED=0; J_UNKNOWN=0
-  J_PROF=(); J_VERIFY=(); J_TARGETS=(); J_CREATED=()
+  J_PROF=(); J_SPROF=(); J_VERIFY=(); J_TARGETS=(); J_STARGETS=(); J_CREATED=()
   f5_load "$f"
   J_PART="$F5_PART"
   J_TS="$3"
@@ -3672,7 +3930,7 @@ action_rollback() {
       J_RESULT=FAILED; lock_release; f5_close; record_result "$JOB_TAG"; continue
     fi
     if (( INV_LEGACY )); then warn "backup set ${J_TS} was written by version 2.0.0: its restore script is not covered by its checksums; its contents were read from the script itself"; fi
-    warn "restoring the state captured before run ${J_TS} ($(( ${#INV_BIND[@]} )) profile entr$( (( ${#INV_BIND[@]} == 1 )) && printf 'y' || printf 'ies'), $(( ${#INV_OBJ[@]} + ${#INV_ABSENT[@]} )) object(s))"
+    warn "restoring the state captured before run ${J_TS} ($(( ${#INV_BIND[@]} )) profile entr$( (( ${#INV_BIND[@]} == 1 )) && printf 'y' || printf 'ies')$( (( ${#INV_SBIND[@]} > 0 )) && printf ', %s server-ssl profile(s)' "${#INV_SBIND[@]}"), $(( ${#INV_OBJ[@]} + ${#INV_ABSENT[@]} )) object(s))"
     RV_DIR="$d"
     J_CHANGED=1
     vrc=0
@@ -3718,6 +3976,376 @@ action_rollback() {
 }
 
 #######################################################################
+# Renaming a profile: --rename-profile OLD --to NEW --f5 NAME
+#######################################################################
+# A BIG-IP profile cannot be renamed in place. Instead: copy OLD to NEW (the
+# listing of OLD loaded back under the new name), move every virtual server that
+# uses OLD to NEW in one transaction, save. OLD is kept, unused, until someone
+# deletes it. An undo script is written on the BIG-IP before anything changes.
+
+define R_VSUSE <<'REMOTE_EOF'
+# vs_using OLD NEW   (/Partition/name)
+#   -> VS|/Part/virtual|context for each virtual server using OLD, NVS|... for NEW
+vs_using() {
+  printf '%s\n' 'cd /' 'list ltm virtual recursive profiles' | tmsh -q 2>/dev/null | awk -v O="${1#/}" -v N="${2#/}" '
+    function out() { if (p == O) print "VS|/" v "|" c; else if (p == N) print "NVS|/" v "|" c }
+    /^ltm virtual / { v = $3; inp = 0; next }
+    /^    profiles \{/ { inp = 1; next }
+    inp && /^    \}/ { inp = 0; next }
+    inp && /^        [^ ]+ \{ *\}$/ { p = $1; c = "all"; out(); p = ""; next }
+    inp && /^        [^ ]+ \{$/ { p = $1; c = "all"; next }
+    inp && /^            context / { c = $2; next }
+    inp && /^        \}$/ { if (p != "") out(); p = ""; next }'
+}
+REMOTE_EOF
+
+define R_RENAME_READ <<'REMOTE_EOF'
+# (needs R_LIB, R_VSUSE) args: OLD NEW   (both /Partition/name)
+#   TYPE|client-ssl, TYPE|server-ssl or TYPE|MISSING   the kind of OLD
+#   NEW|ABSENT, NEW|client-ssl or NEW|server-ssl
+#   APP|name              OLD belongs to an application service (iApp)
+#   VS|/Part/virtual|ctx  a virtual server using OLD   (NVS|... one using NEW)
+#   CHILD|/Part/profile   a profile whose parent (defaults-from) is OLD
+#   RULE|/Part/rule       an iRule that mentions OLD's name
+#   CFG|line              OLD's configuration, as tmsh lists it
+OLD="$1"; NEW="$2"
+t=MISSING; n=ABSENT
+for k in client-ssl server-ssl; do
+  if [ -n "$(tmsh -q list ltm profile "$k" "$OLD" 2>/dev/null)" ]; then t="$k"; fi
+  if [ -n "$(tmsh -q list ltm profile "$k" "$NEW" 2>/dev/null)" ]; then n="$k"; fi
+done
+echo "TYPE|$t"
+echo "NEW|$n"
+[ "$t" = MISSING ] && exit 0
+a="$(tmsh -q list ltm profile "$t" "$OLD" app-service 2>/dev/null | awk '$1 == "app-service" {print $2}')"
+if [ -n "$a" ] && [ "$a" != none ]; then echo "APP|$a"; fi
+vs_using "$OLD" "$NEW"
+printf '%s\n' 'cd /' "list ltm profile $t recursive defaults-from" | tmsh -q 2>/dev/null | awk -v O="${OLD#/}" '
+  /^ltm profile / { p = $4; next }
+  $1 == "defaults-from" { d = $2; sub(/^\//, "", d); if (d == O) print "CHILD|/" p }'
+printf '%s\n' 'cd /' 'list ltm rule recursive' | tmsh -q 2>/dev/null | awk -v B="${OLD##*/}" '
+  /^ltm rule / { r = $3; next }
+  r != "" && index($0, B) { print "RULE|/" r; r = "" }'
+tmsh -q list ltm profile "$t" "$OLD" 2>/dev/null | sed 's/^/CFG|/'
+REMOTE_EOF
+
+define R_RENAME_APPLY <<'REMOTE_EOF'
+# (needs R_LIB, R_VSUSE) args: TYPE OLD NEW MERGENAME BDIR TS USE-EXISTING(0|1) [/Part/virtual:context...]
+# Exit: 0 done; 1 nothing changed (backup or copy failed); 2 the move failed and was
+# undone (the copy removed again if this run made it); 3 the virtual servers using
+# OLD are not the ones planned (nothing changed); 4 moved, but the save failed.
+set -u
+T="$1"; OLD="$2"; NEW="$3"; MN="$4"; BDIR="$5"; TS="$6"; EX="$7"; shift 7
+umask 077
+one() { printf '%s' "$1" | tr '\n|' '  ' | head -c 400; }
+mkdir -p "$(dirname "$BDIR")" && mkdir "$BDIR" || { echo "FAIL|backup|cannot create $BDIR"; exit 1; }
+tmsh -q list ltm profile "$T" "$OLD" > "$BDIR/old-profile.conf" 2>/dev/null
+[ -s "$BDIR/old-profile.conf" ] || { echo "FAIL|backup|cannot list $T $OLD"; exit 1; }
+# Exactly the planned virtual servers use OLD (nothing changed since the plan was read).
+want="$(printf '%s\n' "$@" | sed '/^$/d' | sort)"
+have="$(vs_using "$OLD" "$NEW" | sed -n 's/^VS|\(.*\)|\([^|]*\)$/\1:\2/p' | sort)"
+if [ "$want" != "$have" ]; then echo "CHANGED"; rm -rf "$BDIR"; exit 3; fi
+printf '%s\n' "$@" > "$BDIR/virtuals"
+
+# The undo script: virtual servers back to OLD, the copy deleted (if made here), save.
+{
+  echo '#!/bin/bash'
+  echo "# Generated by f5-cert-push --rename-profile, run $TS. Run on the BIG-IP as root:"
+  echo "#   bash $BDIR/undo-$TS.sh"
+  echo "# Moves the virtual servers listed below back from $NEW to $OLD$( [ "$EX" = 0 ] && printf ', then deletes %s' "$NEW")."
+  cat <<'HDR'
+set -u
+failed() { printf '%s\n' "$1" | grep -Eq '^[0-9a-fA-F]{8}:[0-3]:|transaction failed|Syntax Error|Unexpected Error'; }
+HDR
+  if [ $# -gt 0 ]; then
+    echo 'OUT="$({'
+    echo 'echo "create cli transaction"'
+    for s in "$@"; do
+      printf "echo 'modify ltm virtual %s profiles delete { %s } profiles add { %s { context %s } }'\n" "${s%:*}" "$NEW" "$OLD" "${s##*:}"
+    done
+    echo 'echo "submit cli transaction"'
+    echo '} | tmsh 2>&1)"; RC=$?'
+    echo 'printf "%s\n" "$OUT"'
+    echo 'if [ "$RC" -ne 0 ] || failed "$OUT"; then echo "moving the virtual servers back FAILED (rc=$RC)" >&2; exit 1; fi'
+    echo 'echo "    virtual servers moved back"'
+  fi
+  if [ "$EX" = 0 ]; then
+    printf 'OUT="$(tmsh delete ltm profile %s %s 2>&1)"; RC=$?\n' "$T" "$NEW"
+    printf 'if [ "$RC" -ne 0 ] || failed "$OUT"; then echo "deleting %s FAILED (rc=$RC): $OUT" >&2; exit 1; fi\n' "$NEW"
+    printf 'echo "    deleted %s"\n' "$NEW"
+  fi
+  echo 'OUT="$(tmsh save sys config 2>&1)"; RC=$?'
+  echo 'if [ "$RC" -ne 0 ] || failed "$OUT"; then echo "saving the configuration FAILED (rc=$RC): $OUT" >&2; exit 1; fi'
+  printf "echo '[+] undone: the virtual servers use %s again'\n" "$OLD"
+} > "$BDIR/undo-$TS.sh"
+chmod 700 "$BDIR/undo-$TS.sh"
+
+# Copy: OLD's listing under the new name, checked (verify) before it is loaded.
+if [ "$EX" = 0 ]; then
+  awk -v N="$MN" 'NR == 1 { if ($1 != "ltm" || $2 != "profile" || $NF != "{") exit 1; $4 = N } { print }' \
+    "$BDIR/old-profile.conf" > "$BDIR/new-profile.conf" || { echo "FAIL|copy|unexpected listing of $OLD"; exit 1; }
+  if ! tmsh_ok load sys config merge file "$BDIR/new-profile.conf" verify; then
+    echo "FAIL|copy|the copy did not pass 'load sys config merge verify': $(one "$TMSH_OUT")"; exit 1
+  fi
+  if ! tmsh_ok load sys config merge file "$BDIR/new-profile.conf"; then
+    echo "FAIL|copy|loading the copy failed: $(one "$TMSH_OUT")"
+    tmsh delete ltm profile "$T" "$NEW" >/dev/null 2>&1 && echo "REMOVED|$NEW"
+    exit 1
+  fi
+  if [ -z "$(tmsh -q list ltm profile "$T" "$NEW" 2>/dev/null)" ]; then echo "FAIL|copy|$NEW does not exist after the merge"; exit 1; fi
+  echo "COPIED|$NEW"
+fi
+
+# Move every planned virtual server in one transaction.
+if [ $# -gt 0 ]; then
+  out="$(for s in "$@"; do
+    printf 'modify ltm virtual %s profiles delete { %s } profiles add { %s { context %s } }\n' "${s%:*}" "$OLD" "$NEW" "${s##*:}"
+  done | run_txn)"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    echo "FAIL|move|$(one "$out")"
+    if [ "$EX" = 0 ]; then tmsh delete ltm profile "$T" "$NEW" >/dev/null 2>&1 && echo "REMOVED|$NEW"; fi
+    tmsh save sys config >/dev/null 2>&1
+    exit 2
+  fi
+  echo "MOVED|$#"
+fi
+if ! tmsh_ok save sys config; then echo "FAIL|save|$(one "$TMSH_OUT")"; exit 4; fi
+echo "SAVED"
+REMOTE_EOF
+
+RENAME_FROM="" RENAME_TO=""
+
+rn_fq() { case "$1" in /*) printf '%s' "$1" ;; *) printf '/%s/%s' "$F5_PART" "$1" ;; esac; }
+
+action_rename_profile() {
+  local f5n rc
+  (( ${#SEL_F5[@]} == 1 )) || usage_die "--rename-profile needs exactly one --f5 NAME (the active unit)"
+  f5n="${SEL_F5[0]}"
+  [[ -n "${SECT_SEEN[f5:${f5n}]+x}" ]] || usage_die "no such BIG-IP: ${f5n}"
+  [[ -n "$RENAME_TO" ]] || usage_die "--rename-profile needs --to NEWNAME"
+  is_sprofile "$RENAME_FROM" || usage_die "--rename-profile: '${RENAME_FROM}' is not a profile name (NAME or /Partition/NAME)"
+  is_sprofile "$RENAME_TO" || usage_die "--to: '${RENAME_TO}' is not a profile name (NAME or /Partition/NAME; letters, digits, . _ -)"
+  JOB_TAG="$f5n"
+  f5_load "$f5n"
+  J_F5="$f5n"; J_DEP=""; J_PART="$F5_PART"
+  RN_OLD="$(rn_fq "$RENAME_FROM")"; RN_NEW="$(rn_fq "$RENAME_TO")"
+  [[ "$RN_OLD" != "$RN_NEW" ]] || usage_die "--rename-profile: the old and the new name are the same"
+  [[ "${RN_OLD%/*}" == "${RN_NEW%/*}" ]] || usage_die "--rename-profile: the new profile must be in the same partition as the old one (${RN_OLD%/*})"
+  if [[ -n "$F5_KEY" && ! -r "$F5_KEY" ]]; then err "ssh key is not readable: ${F5_KEY}"; return "${EX_ERR}"; fi
+  J_TS="$(date -u +%Y%m%d-%H%M%S)"
+  if (( ! DRY_RUN )); then
+    job_lock; rc=$?
+    if (( rc == 2 )); then err "another run holds the lock for ${F5_HOST}"; return "${EX_LOCKED}"; fi
+    if (( rc != 0 )); then err "cannot take the lock for ${F5_HOST}"; return "${EX_ERR}"; fi
+  fi
+  rc=0
+  rn_run || rc=$?
+  lock_release
+  f5_close
+  JOB_TAG=""
+  return "$rc"
+}
+
+# Read OLD, NEW and who uses them into RN_* (from R_RENAME_READ).
+RN_OLD="" RN_NEW="" RN_TYPE="" RN_NTYPE="" RN_APP=""
+declare -a RN_VS=() RN_NVS=() RN_CHILD=() RN_RULE=() RN_CFG=()
+rn_read() {
+  local out rc=0 line tag rest a b bad=0
+  out="$(f5_sh "${R_LIB}"$'\n'"${R_VSUSE}"$'\n'"${R_RENAME_READ}" "$RN_OLD" "$RN_NEW")" || rc=$?
+  if (( rc != 0 )); then err "cannot read the profiles on the BIG-IP: $(remote_err)"; return 1; fi
+  RN_TYPE=""; RN_NTYPE=""; RN_APP=""; RN_VS=(); RN_NVS=(); RN_CHILD=(); RN_RULE=(); RN_CFG=()
+  while IFS= read -r line; do
+    tag="${line%%|*}"; rest="${line#*|}"
+    case "$tag" in
+      TYPE) [[ "$rest" =~ ^(client-ssl|server-ssl|MISSING)$ ]] && RN_TYPE="$rest" ;;
+      NEW)  [[ "$rest" =~ ^(client-ssl|server-ssl|ABSENT)$ ]] && RN_NTYPE="$rest" ;;
+      APP)  RN_APP="$(printf '%s' "$rest" | sanitize | cut -c1-120)" ;;
+      VS|NVS)
+        IFS='|' read -r a b <<<"$rest"
+        if safe_obj "$a" && [[ "$b" =~ ^(clientside|serverside|all)$ ]]; then
+          if [[ "$tag" == VS ]]; then RN_VS+=("${a}:${b}"); else RN_NVS+=("${a}:${b}"); fi
+        else
+          bad=1
+        fi ;;
+      CHILD) if safe_obj "$rest"; then RN_CHILD+=("$rest"); fi ;;
+      RULE)  if safe_obj "$rest"; then RN_RULE+=("$rest"); fi ;;
+      CFG)   RN_CFG+=("$rest") ;;
+    esac
+  done <<<"$out"
+  if [[ -z "$RN_TYPE" || -z "$RN_NTYPE" ]]; then err "unexpected reply from the BIG-IP while reading the profiles"; return 1; fi
+  if (( bad )); then err "a virtual server name read from the BIG-IP contains unexpected characters; refusing to continue"; return 1; fi
+  return 0
+}
+
+# Deployments in the configuration that name OLD for this BIG-IP.
+rn_config_refs() {
+  local d f5n key line lq
+  for d in ${DEPLOYS[@]+"${DEPLOYS[@]}"}; do
+    for f5n in $(deploy_f5s "$d"); do
+      [[ "$f5n" == "$J_F5" ]] || continue
+      for key in profile server_profile; do
+        while IFS= read -r line; do
+          [[ -n "$line" ]] || continue
+          lq="$(rn_fq "${line%%:*}")"
+          [[ "$lq" == "$RN_OLD" ]] && printf '%s|%s|%s\n' "$d" "$key" "$line"
+        done <<<"${CFG[deploy:$d|$key]-}"
+      done
+    done
+  done | sort -u
+}
+
+rn_run() {
+  local out rc=0 line tag a b s n moved="" bdir_r bdir_l mergename refs f grp="" g
+  job_probe_profiles || return "${EX_ERR}"
+  job_gate_loaded || return "${EX_ERR}"
+  if [[ "$X_FAILOVER" != active ]]; then
+    if [[ "$X_FAILOVER" == standby && "$(eff_bool allow_standby "f5:${J_F5}")" == yes ]]; then
+      warn "this BIG-IP is STANDBY; proceeding because allow_standby = yes"
+    else
+      err "this BIG-IP is '${X_FAILOVER:-unknown}', not active: rename profiles on the active unit, then synchronise"; return "${EX_ERR}"
+    fi
+  fi
+  for g in "${!DG_TYPE[@]}"; do
+    if [[ "${DG_TYPE[$g]}" == sync-failover ]] && csv_has "$X_SELF" "${DG_MEM[$g]}" && [[ "${DG_MEM[$g]}" == *,* ]]; then grp="$g"; fi
+  done
+  rn_read || return "${EX_ERR}"
+  if [[ "$RN_TYPE" == MISSING ]]; then err "there is no client-ssl or server-ssl profile ${RN_OLD} on ${J_F5}"; return "${EX_ERR}"; fi
+  if [[ -n "$RN_APP" ]]; then
+    err "${RN_OLD} belongs to the application service (iApp) ${RN_APP}: change it through that application, not here"; return "${EX_ERR}"
+  fi
+  if [[ "$RN_NTYPE" != ABSENT ]]; then
+    if (( ! FORCE )); then
+      err "${RN_NEW} already exists (${RN_NTYPE}). To move the virtual servers to it as it is, add --force"; return "${EX_ERR}"
+    fi
+    if [[ "$RN_NTYPE" != "$RN_TYPE" ]]; then
+      err "${RN_NEW} is a ${RN_NTYPE} profile, but ${RN_OLD} is ${RN_TYPE}"; return "${EX_ERR}"
+    fi
+  fi
+  bdir_r="$(eff backup_dir_remote "f5:${J_F5}")/_profile-renames/${J_TS}"
+  bdir_l="$(eff backup_dir_local)/${J_F5}/_profile-renames/${J_TS}"
+  # The copy keeps the listing's form of the name: bare in /Common.
+  mergename="$RN_NEW"; [[ "$mergename" == /Common/* ]] && mergename="${mergename#/Common/}"
+
+  ok "BIG-IP ${X_VERSION}, ${X_FAILOVER}; ${RN_OLD} is a ${RN_TYPE} profile used by ${#RN_VS[@]} virtual server(s)"
+  info "$( (( DRY_RUN )) && printf 'DRY RUN: this would' || printf 'plan:')"
+  info "  1. save ${RN_OLD}'s configuration and an undo script to ${F5_HOST}:${bdir_r}/"
+  if [[ "$RN_NTYPE" == ABSENT ]]; then
+    info "  2. copy it to ${RN_NEW} (checked with 'tmsh load sys config merge ... verify' first)"
+  else
+    info "  2. use the existing ${RN_NEW} as it is (--force); it is not changed"
+  fi
+  if (( ${#RN_VS[@]} > 0 )); then
+    info "  3. move these virtual servers from ${RN_OLD} to ${RN_NEW}, in one transaction:"
+    for s in "${RN_VS[@]}"; do info "       ${s%:*}  (context ${s##*:})"; done
+  else
+    warn "  3. no virtual server uses ${RN_OLD}: only the copy is made"
+  fi
+  info "  4. tmsh save sys config. ${RN_OLD} is kept, unused, until you delete it"
+  if (( ${#RN_NVS[@]} > 0 )); then info "  (already on ${RN_NEW}: ${#RN_NVS[@]} virtual server(s); they are left as they are)"; fi
+  for s in ${RN_CHILD[@]+"${RN_CHILD[@]}"}; do
+    warn "profile ${s} inherits from ${RN_OLD} (defaults-from) and is NOT changed: it keeps inheriting from ${RN_OLD}"
+  done
+  for s in ${RN_RULE[@]+"${RN_RULE[@]}"}; do
+    warn "iRule ${s} mentions '${RN_OLD##*/}': if it selects that profile by name, change it to '${RN_NEW##*/}'"
+  done
+  refs="$(rn_config_refs)"
+
+  if (( DRY_RUN )); then
+    info "the copy that would be loaded (passphrases not shown):"
+    local rx_hdr='^ltm profile [a-z-]+ [^ ]+ [{]$' rx_pp='^[[:space:]]*passphrase[[:space:]]' rx_ppn='passphrase[[:space:]]+none'
+    for line in ${RN_CFG[@]+"${RN_CFG[@]}"}; do
+      if [[ "$line" =~ $rx_hdr ]]; then line="ltm profile ${RN_TYPE} ${mergename} {"; fi
+      if [[ "$line" =~ $rx_pp && ! "$line" =~ $rx_ppn ]]; then line="${line%%passphrase*}passphrase (not shown)"; fi
+      printf '    | %s\n' "$line" | sanitize
+    done
+    if (( ${#RN_VS[@]} > 0 )); then
+      info "the transaction:"
+      for s in "${RN_VS[@]}"; do
+        printf '    | modify ltm virtual %s profiles delete { %s } profiles add { %s { context %s } }\n' "${s%:*}" "$RN_OLD" "$RN_NEW" "${s##*:}"
+      done
+    fi
+    rn_next_steps "$refs" "$grp" "" ""
+    return 0
+  fi
+
+  mut_begin
+  out="$(f5_mut "${R_LIB}"$'\n'"${R_VSUSE}"$'\n'"${R_RENAME_APPLY}" "$RN_TYPE" "$RN_OLD" "$RN_NEW" "$mergename" "$bdir_r" "$J_TS" \
+         "$( [[ "$RN_NTYPE" == ABSENT ]] && printf 0 || printf 1)" ${RN_VS[@]+"${RN_VS[@]}"})" || rc=$?
+  mut_end
+  while IFS='|' read -r tag a b; do
+    case "$tag" in
+      COPIED)  ok "copied ${RN_OLD} to ${RN_NEW}" ;;
+      MOVED)   moved="$a" ;;
+      REMOVED) info "removed the copy ${a} again" ;;
+      FAIL)    err "BIG-IP: ${a}: ${b}" ;;
+    esac
+  done <<<"$out"
+  case "$rc" in
+    0) ;;
+    "${ST_UNKNOWN}")
+      REMOTE_LOCK_KEEP=1
+      err "CRITICAL: the BIG-IP did not report the outcome of the rename ($(mut_status_text "$rc")). Check it: tmsh list ltm profile ${RN_TYPE} ${RN_NEW}; the undo script, if it was written, is ${bdir_r}/undo-${J_TS}.sh"
+      return "${EX_CRITICAL}" ;;
+    "${ST_NOTRUN}"|"${ST_LOCKLOST}") err "the rename did not run: $(mut_status_text "$rc"). Nothing was changed."; return "${EX_ERR}" ;;
+    1) err "nothing was changed: the copy could not be made (see above)"; return "${EX_ERR}" ;;
+    2) err "moving the virtual servers failed; the transaction changed nothing$( [[ "$RN_NTYPE" == ABSENT ]] && printf ', and the copy was removed again')"; return "${EX_ERR}" ;;
+    3) err "the virtual servers using ${RN_OLD} changed since they were read; nothing was changed. Run it again"; return "${EX_ERR}" ;;
+    4) err "the virtual servers were moved, but 'tmsh save sys config' failed: run it on the BIG-IP now, or the change is lost at the next restart"; return "${EX_ERR}" ;;
+    *) err "the rename failed ($(mut_status_text "$rc")): $(remote_err). Check ${RN_NEW} and the virtual servers; undo with: bash ${bdir_r}/undo-${J_TS}.sh"; return "${EX_ERR}" ;;
+  esac
+
+  # Read it back: NEW exists, no virtual server uses OLD, every moved one uses NEW.
+  local -a planned=(${RN_VS[@]+"${RN_VS[@]}"})
+  local ok_all=1
+  if ! rn_read; then ok_all=0
+  else
+    [[ "$RN_NTYPE" == "$RN_TYPE" ]] || { err "after the rename, ${RN_NEW} does not exist as a ${RN_TYPE} profile"; ok_all=0; }
+    for s in ${RN_VS[@]+"${RN_VS[@]}"}; do err "after the rename, ${s%:*} still uses ${RN_OLD}"; ok_all=0; done
+    for s in ${planned[@]+"${planned[@]}"}; do
+      in_list "$s" ${RN_NVS[@]+"${RN_NVS[@]}"} || { err "after the rename, ${s%:*} does not use ${RN_NEW}"; ok_all=0; }
+    done
+  fi
+  if (( ! ok_all )); then
+    err "the rename is not confirmed. Check the BIG-IP; undo with: bash ${bdir_r}/undo-${J_TS}.sh (on the BIG-IP)"
+    return "${EX_CRITICAL}"
+  fi
+  ok "verified: ${moved:-0} virtual server(s) moved from ${RN_OLD} to ${RN_NEW}; configuration saved"
+
+  # A copy of the undo script and the old configuration on this host.
+  if mkdir -p -- "$bdir_l" 2>/dev/null; then
+    chmod 700 -- "$bdir_l" 2>/dev/null || true
+    for f in old-profile.conf virtuals "undo-${J_TS}.sh" new-profile.conf; do
+      f5_get "${bdir_r}/${f}" "${bdir_l}/${f}" 2>/dev/null || rm -f -- "${bdir_l}/${f}"
+    done
+    info "copies of the old configuration and the undo script: ${bdir_l}/"
+  else
+    warn "cannot create ${bdir_l}; the undo script is on the BIG-IP only"
+  fi
+  rn_next_steps "$refs" "$grp" "$bdir_r" "undo-${J_TS}.sh"
+  return 0
+}
+
+rn_next_steps() {   # rn_next_steps CONFIG-REFS SYNC-GROUP BDIR UNDO
+  local refs="$1" grp="$2" d key line
+  info "next:"
+  if [[ -n "$refs" ]]; then
+    while IFS='|' read -r d key line; do
+      info "  - in [deploy:${d}] of ${CONFIG_FILE}, change   ${key} = ${line}   to   ${key} = ${RENAME_TO}${line#"${line%%:*}"}"
+    done <<<"$refs"
+  fi
+  if [[ -n "$grp" ]]; then
+    info "  - synchronise the pair (if it does not sync automatically): tmsh run cm config-sync to-group ${grp}"
+  fi
+  if [[ -n "$3" ]]; then info "  - to undo it: on the BIG-IP, bash ${3}/${4}"; fi
+  if (( ${#RN_CHILD[@]} == 0 )); then
+    info "  - once you are satisfied, delete the old profile: tmsh delete ltm profile ${RN_TYPE} ${RN_OLD}"
+  else
+    info "  - the old profile is still the parent of ${#RN_CHILD[@]} profile(s): keep it, or change their defaults-from first"
+  fi
+}
+
+#######################################################################
 # Command line
 #######################################################################
 need_value() {   # need_value OPTION COUNT_OF_REMAINING_ARGS NEXT
@@ -3748,6 +4376,8 @@ parse_args() {
       --discover)     ACTION=discover; shift ;;
       --list-backups) ACTION=list-backups; shift ;;
       --rollback)     ACTION=rollback; shift ;;
+      --rename-profile) need_value "$1" $# "${2:-}"; ACTION=rename-profile; RENAME_FROM="$2"; shift 2 ;;
+      --to)           need_value "$1" $# "${2:-}"; RENAME_TO="$2"; shift 2 ;;
       --force)        FORCE=1; shift ;;
       --fail-fast)    FAIL_FAST=1; shift ;;
       --quiet)        QUIET=1; shift ;;
@@ -3826,7 +4456,9 @@ main() {
   case "$ACTION" in
     run|list-backups|rollback) need_sel=1 ;;
   esac
-  if (( DRY_RUN || CHECK_ONLY )) && [[ "$ACTION" != run ]]; then usage_die "--check and --dry-run apply to deploys only"; fi
+  if (( CHECK_ONLY )) && [[ "$ACTION" != run ]]; then usage_die "--check applies to deploys only"; fi
+  if (( DRY_RUN )) && [[ "$ACTION" != run && "$ACTION" != rename-profile ]]; then usage_die "--dry-run applies to deploys and --rename-profile only"; fi
+  if [[ -n "$RENAME_TO" && "$ACTION" != rename-profile ]]; then usage_die "--to is used with --rename-profile"; fi
   if (( DRY_RUN && CHECK_ONLY )); then usage_die "use --check or --dry-run, not both"; fi
   if (( need_sel )); then
     if (( ! SEL_ALL && ${#SEL_DEPLOY[@]} == 0 && ${#SEL_ENV[@]} == 0 && ${#SEL_LINEAGE[@]} == 0 )); then
@@ -3847,6 +4479,7 @@ main() {
     list)          action_list; rc=$? ;;
     discover)      action_discover; rc=$? ;;
     list-backups)  action_list_backups; rc=$? ;;
+    rename-profile) action_rename_profile; rc=$? ;;
     rollback)      action_rollback; print_summary; overall_exit; rc=$? ;;
     run)
       info "${PROG} ${VERSION}: $( (( CHECK_ONLY )) && printf 'checking' || { (( DRY_RUN )) && printf 'dry run of' || printf 'deploying'; } ) ${#JOBS[@]} job(s)"

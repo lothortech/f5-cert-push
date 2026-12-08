@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Regression tests for the findings of the reviews: the adversarial review of
 # 2.0.0 (R1-R13 and the additional observations), and the code reviews of 2.1.0
-# (B1-B10), 2.1.1 (F1-F5) and 2.2.0 (G1-G7); see REVIEW.md, "Fixed issues".
+# (B1-B10), 2.1.1 (F1-F5) and 2.2.0 (G1-G7); see REVIEW.md, "Fixed issues". Also the
+# cases for what 2.4.0 added (server-ssl profiles, discovery, --rename-profile).
 # Each case reproduces the reported failure and requires the safe outcome.
 # Needs no BIG-IP: the script's own functions are loaded and the BIG-IP is
 # replaced by a local stand-in that runs the remote scripts with bash, with the
@@ -1188,10 +1189,10 @@ y6_discovery_helpers() {
   [[ "$(dest_hostport /P/10.0.0.5%2:8443)" == 10.0.0.5:8443 ]] || return 1
   [[ "$(dest_hostport Common/2001:db8::1.443)" == '[2001:db8::1]:443' ]] || return 1
   [[ -z "$(dest_hostport Common/0.0.0.0:any)" ]] || return 1
-  [[ "$(draft_base www-example-cert-20260101-120000.pem)" == www-example ]] || return 1
-  [[ "$(draft_base /Part/my\ odd.crt)" == my-odd ]]
+  [[ "$(draft_name /Common/www-example)" == www-example ]] || return 1
+  [[ "$(draft_name '/Part/my odd')" == my-odd ]]
 }
-check "discovery: virtual server destinations become verify addresses; object names become section names" y6_discovery_helpers
+check "discovery: virtual server destinations become verify addresses; profile names become section names" y6_discovery_helpers
 
 # ---- fourth review (of 2.2.0): G1-G7 ----------------------------------------
 echo "== Fourth review (2.2.0, G1-G7)"
@@ -1367,7 +1368,7 @@ h2_unused_certs() {
   h_discover_fixture
   local out; out="$(discover_one box 2>&1)"
   printf '%s\n' "$out" | sed -n '/not used by any/,$p'
-  [[ "$out" == *"certificates not used by any client-ssl profile"* && "$out" == *"spare.crt"*"CN spare.example"* ]] || return 1
+  [[ "$out" == *"certificates not used by any client-ssl or server-ssl profile"* && "$out" == *"spare.crt"*"CN spare.example"* ]] || return 1
   # in use (as certificate or chain), system certificates and kept versions are not listed as unused
   local unused; unused="$(printf '%s\n' "$out" | sed -n '/not used by any/,/older certificate/p')"
   [[ "$unused" != *"site.crt "* && "$unused" != *"ca.crt"* && "$unused" != *"default.crt"* ]] || return 1
@@ -1421,6 +1422,266 @@ EOF
   [[ "$rc" == 1 ]]
 }
 check "H4: --validate skips a certificate used only by disabled deployments (a draft placeholder), and says so" h4_validate_disabled
+
+#######################################################################
+echo "== 2.4.0: server-ssl profiles, discovery, --rename-profile"
+#######################################################################
+i1_server_targets() {
+  load_push
+  F5_PART=Common; J_PART=Common; J_PREFIX=site; J_PROF=(); J_SPROF=(srv-ok)
+  f5_sh() { printf '%s\n' 'VERSION|17.5.1.3' 'SPROFILE|srv-ok|OK|/Common/old.crt|none|/Common/old.key|none'; }
+  job_probe && job_select_targets || return 1
+  echo "targets: ${J_STARGETS[*]}"
+  [[ "${J_STARGETS[*]}" == 'srv-ok|old.crt|none|old.key' && ${#J_TARGETS[@]} == 0 ]] || return 1
+  J_SPROF=(srv-none)
+  f5_sh() { printf '%s\n' 'SPROFILE|srv-none|OK|none|none|none|none'; }
+  job_probe; job_select_targets >/dev/null 2>&1 && { echo "accepted a profile without a certificate"; return 1; }
+  [[ "$J_MSG" == *"no certificate and key of its own"* ]] || return 1
+  J_SPROF=(srv-pp)
+  f5_sh() { printf '%s\n' 'SPROFILE|srv-pp|OK|a.crt|none|a.key|$M$xx$yy'; }
+  job_probe; job_select_targets >/dev/null 2>&1 && { echo "accepted a passphrase"; return 1; }
+  [[ "$J_MSG" == *"passphrase"* ]] || return 1
+  J_SPROF=(gone)
+  f5_sh() { printf '%s\n' 'SPROFILE|gone|MISSING'; }
+  job_probe; job_select_targets >/dev/null 2>&1 && return 1
+  [[ "$J_MSG" == *"server-ssl profile 'gone' does not exist"* ]] || return 1
+  # a hostile name read back is refused
+  J_SPROF=(srv-ok)
+  f5_sh() { printf '%s\n' 'SPROFILE|srv-ok|OK|a;reboot|none|a.key|none'; }
+  job_probe >/dev/null 2>&1 && return 1
+  return 0
+}
+check "2.4.0: server-ssl targets: read and selected; no certificate, a passphrase, a missing profile or a hostile name refused" i1_server_targets
+
+i2_backup_server() {
+  backup_fixture
+  J_STARGETS=('srv|old-cert.pem|none|old-key.pem')
+  job_backup >/dev/null 2>&1 || { cat "${WORK}/ssh.err"; return 1; }
+  grep -q '^sbind|srv|old-cert.pem|none|old-key.pem$' "$J_BDIR_L/INVENTORY" || return 1
+  # the shared objects are backed up once
+  [[ "$(grep -c '^obj|keep|key|old-key.pem|' "$J_BDIR_L/INVENTORY")" == 1 ]] || return 1
+  local rs="${J_BDIR_R}/restore-${J_TS}.sh" rc=0
+  cat > "$EMU/bin/tmsh" <<'EOF'
+#!/usr/bin/env bash
+if (( $# == 0 )); then cat >> "${EMU}/tmsh.stdin"; exit 0; fi
+printf '%s\n' "$*" >> "${EMU}/tmsh.log"
+[[ "$1 $2" == "-q list" ]] && { echo "sys file x {"; exit 0; }
+exit 0
+EOF
+  PATH="${EMU}/bin:${PATH}" bash "$rs" >/dev/null 2>&1 || rc=$?
+  [[ "$rc" == 0 ]] || return 1
+  grep -q 'modify ltm profile server-ssl srv cert old-cert.pem chain none key old-key.pem' "${EMU}/tmsh.stdin" \
+    && grep -q 'modify ltm profile client-ssl profile cert-key-chain modify' "${EMU}/tmsh.stdin" \
+    && [[ "$(grep -c 'create cli transaction' "${EMU}/tmsh.stdin")" == 1 ]]
+}
+check "2.4.0: a server-ssl profile is backed up, and restored in the same transaction as the client-ssl entries" i2_backup_server
+
+i3_txn_server() {
+  load_push; emu_init
+  local out rc=0
+  out="$(printf '%s\n' "$R_LIB" "$R_TXN" | PATH="${EMU}/bin:${PATH}" bash -s -- bind:p:e:c:none:k sbind:/Common/s:c:ch:k)" || rc=$?
+  cat "${EMU}/tmsh.stdin"
+  [[ "$rc" == 0 && "$out" == *'TXN|OK'* ]] || return 1
+  grep -qx 'modify ltm profile server-ssl /Common/s cert c chain ch key k' "${EMU}/tmsh.stdin" \
+    && grep -qx 'modify ltm profile client-ssl p cert-key-chain modify { e { cert c chain none key k } }' "${EMU}/tmsh.stdin" \
+    && [[ "$(head -1 "${EMU}/tmsh.stdin")" == 'create cli transaction' && "$(tail -1 "${EMU}/tmsh.stdin")" == 'submit cli transaction' ]]
+}
+check "2.4.0: client-ssl entries and server-ssl profiles are switched in ONE transaction" i3_txn_server
+
+i4_inventory_sbind() {
+  load_push
+  local d="${TMP}/i4"; mkdir -p "$d"
+  printf 'sbind|srv|c.pem|none|k.pem\n' > "$d/INVENTORY"
+  parse_inventory "$d" 20260101-000000 && [[ "${INV_SBIND[*]}" == 'srv|c.pem|none|k.pem' ]] || return 1
+  local bad
+  for bad in 'sbind|srv|c.pem|none' 'sbind|srv;x|c.pem|none|k.pem' 'sbind|srv|c.pem|none|k.pem|extra' 'sbind|srv|$(x)|none|k.pem'; do
+    printf '%s\n' "$bad" > "$d/INVENTORY"
+    parse_inventory "$d" 20260101-000000 && { echo "accepted: $bad"; return 1; }
+  done
+  return 0
+}
+check "2.4.0: a backup inventory's server-ssl lines are strictly parsed" i4_inventory_sbind
+
+i5_check_server_bindings() {
+  load_push
+  F5_PART=Common
+  f5_sh() { printf '%s\n' 'PROFILE|p|OK|false' 'ENTRY|p|e|c1|none|k1|none' 'SPROFILE|s|OK|c1|none|k1|none'; }
+  check_bindings 'p|e|c1|none|k1' '=srv|s|c1|none|k1' >/dev/null 2>&1 || { echo "a matching pair was refused"; return 1; }
+  check_bindings 'p|e|c1|none|k1' '=srv|s|c2|none|k1' >/dev/null 2>&1 && { echo "a server-ssl mismatch was accepted"; return 1; }
+  f5_sh() { printf '%s\n' 'PROFILE|p|OK|false' 'ENTRY|p|e|c1|none|k1|none' 'SPROFILE|s|MISSING'; }
+  check_bindings '=srv|s|c1|none|k1' >/dev/null 2>&1 && { echo "a missing server-ssl profile was accepted"; return 1; }
+  return 0
+}
+check "2.4.0: the bindings check covers server-ssl profiles (match, mismatch, missing)" i5_check_server_bindings
+
+i6_sync_status_forms() {
+  load_push
+  local s="${TMP}/i6"; mkdir -p "$s"
+  cat > "$s/tmsh" <<'EOF'
+#!/usr/bin/env bash
+# field-fmt: nothing usable (as reported on 17.5); the plain listing has the groups
+case "$*" in
+  *"sync-status field-fmt"*) printf '%s\n' 'cm sync-status {' '    color green' '}' ;;
+  *"show cm sync-status"*) printf '%s\n' 'CM::Sync Status' 'Status    In Sync' 'Details   unit-a: connected (for 99 seconds)' \
+       '          Sync-Failover (In Sync): All devices in the device group are in sync' \
+       '          device_trust_group (In Sync): All devices in the device group are in sync' ;;
+esac
+exit 0
+EOF
+  chmod 755 "$s/tmsh"
+  local out
+  out="$(printf '%s\n' "$R_SYNCSTATE" | PATH="$s:$PATH" bash -s)"
+  echo "$out"
+  [[ "$out" == *'DGSTATUS|Sync-Failover|In Sync'* && "$out" == *'DGSTATUS|device_trust_group|In Sync'* && "$out" != *'unit-a'* ]] || return 1
+  # the field-fmt form, quoted
+  cat > "$s/tmsh" <<'EOF'
+#!/usr/bin/env bash
+case "$*" in *"sync-status field-fmt"*) printf '%s\n' '    details.0.details "Sync-Failover (Changes Pending): There is a possible change conflict"' ;; esac
+exit 0
+EOF
+  out="$(printf '%s\n' "$R_SYNCSTATE" | PATH="$s:$PATH" bash -s)"
+  echo "$out"
+  [[ "$out" == *'DGSTATUS|Sync-Failover|Changes Pending'* ]]
+}
+check "2.4.0: device-group status is read from a quoted field-fmt value, or from the plain listing" i6_sync_status_forms
+
+i7_discovery_server() {
+  h_discover_fixture
+  CONFIG_FILE="${TMP}/i7.conf"; printf '[f5:box]\nhost = 192.0.2.1\n' > "$CONFIG_FILE"
+  f5_sh() {
+    case "$1" in
+      *'self-device'*) printf '%s\n' 'VERSION|17.5.1.3' 'FAILOVER|active' 'SELF|unit-a' ;;
+      *) printf '%s\n' \
+          'DP|/Common/Site-SSL-2023|e1|/Common/site_2023.crt|/Common/ca.crt|/Common/site.key|false' \
+          'DS|/Common/site-serverssl|/Common/site_2023.crt|none|/Common/site.key' \
+          'DS|/Common/serverssl|none|none|none' \
+          'DS|/Common/other-serverssl|/Common/copy-of-site.crt|none|/Common/site.key' \
+          'VS|/Common/vs1|Common/10.1.10.81:https|/Common/Site-SSL-2023,/Common/site-serverssl' \
+          'VS|/Common/vs2|Common/10.1.10.82:https|/Common/Site-SSL-2023' \
+          'VS|/Common/vs3|Common/10.1.10.83:https|/Common/Site-SSL-2023' \
+          'VS|/Common/vs4|Common/10.1.10.84:https|/Common/Site-SSL-2023' \
+          'CERT|/Common/site_2023.crt|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|1900000000|*.site.example' \
+          'CERT|/Common/copy-of-site.crt|AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA|1900000000|*.site.example' \
+          'CERT|/Common/ca.crt|CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC|1900000000|Issuing CA' ;;
+    esac
+  }
+  local out d="${TMP}/i7"; mkdir -p "$d"
+  discover_one box > "$d/out" 2>&1      # not in $(...): it fills the D_* arrays the draft needs
+  out="$(cat "$d/out")"
+  printf '%s\n' "$out" | grep -E 'profile|server-ssl'
+  [[ "$out" == *"server-ssl profile site-serverssl"* && "$out" == *"1 server-ssl profile(s) present no certificate"* ]] || return 1
+  local unused; unused="$(printf '%s\n' "$out" | sed -n '/not used by any/,$p')"
+  [[ "$unused" != *copy-of-site* ]] || { echo "a certificate used by a server-ssl profile is listed as unused"; return 1; }
+  write_draft_config "$d/draft.conf" box >/dev/null 2>&1 || return 1
+  cat "$d/draft.conf"
+  # one certificate section (by fingerprint), named after the profile; both server-ssl profiles in it
+  [[ "$(grep -c '^\[cert:' "$d/draft.conf")" == 1 && "$(grep -c '^\[deploy:' "$d/draft.conf")" == 1 ]] || return 1
+  grep -qx '\[cert:Site-SSL-2023\]' "$d/draft.conf" && grep -qx 'object_prefix = Site-SSL-2023' "$d/draft.conf" || return 1
+  grep -qx 'server_profile = site-serverssl' "$d/draft.conf" && grep -qx 'server_profile = other-serverssl' "$d/draft.conf" || return 1
+  grep -q "^cert          = ${d}/certs/incoming/Site-SSL-2023/cert.pem\$" "$d/draft.conf" || return 1
+  # at most three active verify lines; the rest commented out
+  [[ "$(grep -c '^verify  = ' "$d/draft.conf")" == 3 && "$(grep -c '^#verify = ' "$d/draft.conf")" == 1 ]] || return 1
+  # the draft loads
+  chmod 600 "$d/draft.conf"
+  "$PUSH" --config "$d/draft.conf" --list >/dev/null 2>&1
+}
+check "2.4.0: discovery lists server-ssl profiles; the draft groups by fingerprint, names sections after profiles, adds server_profile, caps verify lines" i7_discovery_server
+
+# A tmsh stand-in for --rename-profile: two virtual servers use /Common/old.
+rn_stub() {
+  cat > "$EMU/bin/tmsh" <<'EOF'
+#!/usr/bin/env bash
+L="${EMU}/tmsh.log"
+if (( $# == 0 )); then cat >> "${EMU}/tmsh.stdin"; [[ -e "${EMU}/txn-fail" ]] && { echo "01070734:3: Configuration error"; exit 1; }; exit 0; fi
+printf '%s\n' "$*" >> "$L"
+case "$*" in
+  "-q")   # a batch on stdin
+    in="$(cat)"
+    if [[ "$in" == *"list ltm virtual recursive profiles"* ]]; then
+      printf '%s\n' 'ltm virtual Common/vs1 {' '    profiles {' '        Common/old {' '            context clientside' '        }' '        Common/tcp { }' '    }' '}' \
+                    'ltm virtual Common/vs2 {' '    profiles {' '        Common/http { }' '        Common/old {' '            context clientside' '        }' '    }' '}' \
+                    'ltm virtual Common/vs3 {' '    profiles {' '        Common/other { context clientside }' '    }' '}'
+    fi ;;
+  "-q list ltm profile client-ssl /Common/old"|"-q list ltm profile client-ssl /Common/old app-service")
+    printf '%s\n' 'ltm profile client-ssl old {' '    app-service none' '    cert-key-chain {' '        e1 {' '            cert site.crt' '            key site.key' '        }' '    }' '    defaults-from clientssl' '}' ;;
+  "-q list ltm profile client-ssl /Common/new") [[ -e "${EMU}/new-exists" ]] && echo 'ltm profile client-ssl new { }' ;;
+  "load sys config merge file "*" verify") : ;;
+  "load sys config merge file "*) touch "${EMU}/new-exists" ;;
+esac
+exit 0
+EOF
+  chmod 755 "$EMU/bin/tmsh"
+}
+rn_apply() {   # rn_apply VS... -> runs R_RENAME_APPLY in the stand-in; sets RN_OUT, RN_RC
+  RN_RC=0
+  RN_OUT="$(f5_sh "${R_LIB}"$'\n'"${R_VSUSE}"$'\n'"${R_RENAME_APPLY}" client-ssl /Common/old /Common/new new "${EMU}/shared/_profile-renames/T1" T1 0 "$@")" || RN_RC=$?
+}
+i8_rename_apply() {
+  load_push; emu_init; rn_stub
+  rn_apply /Common/vs1:clientside /Common/vs2:clientside
+  echo "rc=$RN_RC"; echo "$RN_OUT"
+  [[ "$RN_RC" == 0 && "$RN_OUT" == *'COPIED|/Common/new'* && "$RN_OUT" == *'MOVED|2'* && "$RN_OUT" == *SAVED* ]] || return 1
+  local b="${EMU}/shared/_profile-renames/T1"
+  [[ "$(head -1 "$b/new-profile.conf")" == 'ltm profile client-ssl new {' ]] || return 1
+  # checked (verify) before it was loaded
+  grep -n 'load sys config merge' "${EMU}/tmsh.log" | head -1 | grep -q 'verify$' || return 1
+  grep -qx 'modify ltm virtual /Common/vs1 profiles delete { /Common/old } profiles add { /Common/new { context clientside } }' "${EMU}/tmsh.stdin" || return 1
+  [[ "$(grep -c 'create cli transaction' "${EMU}/tmsh.stdin")" == 1 ]] || return 1
+  bash -n "$b/undo-T1.sh" || return 1
+  grep -q "modify ltm virtual /Common/vs2 profiles delete { /Common/new } profiles add { /Common/old { context clientside } }" "$b/undo-T1.sh" \
+    && grep -q 'tmsh delete ltm profile client-ssl /Common/new' "$b/undo-T1.sh"
+}
+check "2.4.0: --rename-profile copies (verified first), moves every planned virtual server in one transaction, writes an undo script" i8_rename_apply
+
+i9_rename_changed() {
+  load_push; emu_init; rn_stub
+  rn_apply /Common/vs1:clientside      # vs2 also uses it now: not what was planned
+  echo "rc=$RN_RC $RN_OUT"
+  [[ "$RN_RC" == 3 && "$RN_OUT" == *CHANGED* && ! -e "${EMU}/shared/_profile-renames/T1" ]] || return 1
+  ! grep -q 'load sys config' "${EMU}/tmsh.log" && [[ ! -s "${EMU}/tmsh.stdin" ]]
+}
+check "2.4.0: --rename-profile changes nothing if the virtual servers using the profile are not the ones planned" i9_rename_changed
+
+i10_rename_move_fails() {
+  load_push; emu_init; rn_stub
+  touch "${EMU}/txn-fail"
+  rn_apply /Common/vs1:clientside /Common/vs2:clientside
+  echo "rc=$RN_RC $RN_OUT"
+  [[ "$RN_RC" == 2 && "$RN_OUT" == *'FAIL|move|'* && "$RN_OUT" == *'REMOVED|/Common/new'* ]] || return 1
+  grep -q 'delete ltm profile client-ssl /Common/new' "${EMU}/tmsh.log"
+}
+check "2.4.0: --rename-profile removes the copy again when the move fails" i10_rename_move_fails
+
+i11_rename_read() {
+  load_push; emu_init; rn_stub
+  local out
+  out="$(f5_sh "${R_LIB}"$'\n'"${R_VSUSE}"$'\n'"${R_RENAME_READ}" /Common/old /Common/new)"
+  echo "$out" | grep -v '^CFG'
+  [[ "$out" == *'TYPE|client-ssl'* && "$out" == *'NEW|ABSENT'* ]] || return 1
+  [[ "$out" == *'VS|/Common/vs1|clientside'* && "$out" == *'VS|/Common/vs2|clientside'* && "$out" != *'vs3'* ]] || return 1
+  [[ "$out" == *'CFG|ltm profile client-ssl old {'* && "$out" != *'APP|'* ]]
+}
+check "2.4.0: --rename-profile reads the profile's kind, the virtual servers that use it and its configuration" i11_rename_read
+
+i12_rename_cli() {
+  load_push
+  local d="${TMP}/i12"; mkdir -p "$d"
+  printf '[f5:a]\nhost = 192.0.2.1\n[f5:b]\nhost = 192.0.2.2\n' > "$d/c.conf"; chmod 600 "$d/c.conf"
+  local out rc
+  rc=0; out="$("$PUSH" --config "$d/c.conf" --rename-profile old --to new 2>&1)" || rc=$?
+  [[ "$rc" == 2 && "$out" == *"exactly one --f5"* ]] || { echo "$out"; return 1; }
+  rc=0; out="$("$PUSH" --config "$d/c.conf" --rename-profile old --f5 a 2>&1)" || rc=$?
+  [[ "$rc" == 2 && "$out" == *"needs --to"* ]] || { echo "$out"; return 1; }
+  rc=0; out="$("$PUSH" --config "$d/c.conf" --rename-profile 'old;x' --to new --f5 a 2>&1)" || rc=$?
+  [[ "$rc" == 2 && "$out" == *"not a profile name"* ]] || { echo "$out"; return 1; }
+  rc=0; out="$("$PUSH" --config "$d/c.conf" --rename-profile old --to /Other/new --f5 a 2>&1)" || rc=$?
+  [[ "$rc" == 2 && "$out" == *"same partition"* ]] || { echo "$out"; return 1; }
+  rc=0; out="$("$PUSH" --config "$d/c.conf" --rename-profile old --to old --f5 a 2>&1)" || rc=$?
+  [[ "$rc" == 2 && "$out" == *"are the same"* ]] || { echo "$out"; return 1; }
+  rc=0; out="$("$PUSH" --config "$d/c.conf" --list --to x 2>&1)" || rc=$?
+  [[ "$rc" == 2 ]]
+}
+check "2.4.0: --rename-profile refuses a missing or second --f5, no --to, a bad name, another partition, the same name" i12_rename_cli
 
 echo
 t_summary
