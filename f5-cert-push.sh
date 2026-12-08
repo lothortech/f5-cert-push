@@ -36,7 +36,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.4.0"
+readonly VERSION="2.4.1"
 readonly PROG="f5-cert-push"
 # How to call this script again, for the commands it prints (rollback, validate): its
 # absolute path, shell-quoted, so the printed command can be copied and pasted as is.

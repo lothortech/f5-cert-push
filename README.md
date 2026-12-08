@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 2.4.0 |
+| Version | 2.4.1 |
 | What it is | A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl (and, optionally, server-ssl) profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback |
 | Runs on | A Linux machine (see [System requirements](#system-requirements)); nothing is installed on the BIG-IP |
 | Works with | BIG-IP LTM: a standalone unit, or an active/standby HA pair (tested on 17.1.3.4) |

@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.4.1
+
+Security fix in `f5-cert-sort.sh` (new in 2.4.0). `f5-cert-push.sh` and `f5-cert-install.sh` are unchanged
+apart from the version.
+
+### Fixed
+- **`f5-cert-sort.sh` could write through a link planted in a shared folder.** When run straight into an
+  upload folder that other users can write to (the manual-upload guide's group folder), it wrote through
+  predictable names (`.cert.pem.tmp.<pid>`, and `READY` with `: >`). Another member of the group could plant a
+  link there, so that the sort, run by someone else or by root, overwrote the link's target. Now each file is
+  written to a new name made by `mktemp` and renamed into place (`READY` too); an existing `cert.pem`,
+  `chain.pem`, `privkey.pem`, `fullchain.pem` or `READY` that is a link or not a plain file is refused; and a
+  `--dest` that other users can write to is refused unless it is sticky (the upload folders in the guide are,
+  mode 3770). The install wrapper, which reads the upload folder as root, already refused links and was not
+  affected.
+
+### Tests
+- `tests/sort.sh`: a link planted as `READY`, a folder named `cert.pem`, a group-writable folder that is not
+  sticky, the sticky upload-folder mode, and no temporary files left behind (73 checks).
+
 ## 2.4.0
 
 From a customer installation (BIG-IP 17.5.1 on an F5OS rSeries tenant, a profile named after the date it was

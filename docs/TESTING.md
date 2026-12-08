@@ -173,6 +173,18 @@ own connections) and pins nothing outside its temporary directory.
 | **s26** rename a server-ssl profile (2.4.0) | The same for a server-ssl profile (context `serverside` kept); a deployment then uses the new name and leaves the old profile alone |
 | **s27** discovery of server-ssl (2.4.0) | `--discover` lists a server-ssl profile that has a certificate, counts those without; the draft puts it in the same deployment as the client-ssl profile on the same certificate, leaves out the one without a certificate, says to rename the draft, and is a valid configuration |
 
+## Results for 2.4.1
+
+Only `f5-cert-sort.sh` changed (and the version elsewhere), so the BIG-IP suite was not rerun; its 2.4.0
+result stands.
+
+| Suite | Where | Result |
+|---|---|---|
+| `sort.sh` | webserver-101, as a user and as root | 73 passed |
+| `offline.sh`, `regress.sh`, `install.sh` | webserver-101 (`install.sh` as root) | 251 passed; 84 passed, 1 skipped; 154 passed |
+| `shellcheck -S warning` | webserver-101 | `f5-cert-sort.sh` and `tests/sort.sh` clean |
+| `tools/check-docs.py` | Windows, Python 3 | OK |
+
 ## Results for 2.4.0
 
 | Suite | Where | Result |

@@ -47,7 +47,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.4.0"
+readonly VERSION="2.4.1"
 readonly PROG="f5-cert-sort"
 
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) )); then
@@ -387,10 +387,25 @@ build() {
   return 0
 }
 
+# A folder that others can write to (an upload folder shared by a group) must be sticky: then nobody else can
+# rename, replace or remove what this run creates there. find -H: a --dest that is a link is judged by the
+# folder it points to. Portable to BSD find.
+dest_unsafe() {
+  [[ -n "$(find -H "$1" -maxdepth 0 \( -perm -0020 -o -perm -0002 \) ! -perm -1000 -print 2>/dev/null)" ]]
+}
+
 install_out() {
-  local o="$WORK/out" f stamp bk made=0 have=""
+  local o="$WORK/out" f stamp bk made=0 have="" t
+  if [[ -e "$DEST" && ! -d "$DEST" ]]; then err "${DEST} is not a folder"; return 1; fi
+  if [[ -d "$DEST" ]] && dest_unsafe "$DEST"; then
+    err "${DEST} can be written to by other users but is not sticky (chmod +t): refusing to write there"
+    return 1
+  fi
   for f in cert.pem chain.pem privkey.pem fullchain.pem READY; do
-    if [[ -e "$DEST/$f" || -L "$DEST/$f" ]]; then have+=" $f"; fi
+    if [[ -e "$DEST/$f" || -L "$DEST/$f" ]]; then
+      if [[ -L "$DEST/$f" || ! -f "$DEST/$f" ]]; then err "${DEST}/${f} is a link or not a plain file: remove it first"; return 1; fi
+      have+=" $f"
+    fi
   done
   if [[ -n "$have" && $REPLACE -eq 0 ]]; then
     err "${DEST} already has:${have}. Add --replace to replace them (the old files are kept in ${BACKUP_DIR}/)"
@@ -414,12 +429,19 @@ install_out() {
     done
     info "the previous files are in ${bk}/"
   fi
+  # Each file goes to a new name made by mktemp (created exclusively, mode 600, unpredictable), then is renamed
+  # into place: nothing is written through a name someone else could have planted, READY included.
   for f in cert.pem chain.pem privkey.pem; do
     [[ -e "$o/$f" ]] || continue
-    cp -- "$o/$f" "$DEST/.$f.tmp.$$" && chmod 600 -- "$DEST/.$f.tmp.$$" && mv -f -- "$DEST/.$f.tmp.$$" "$DEST/$f" \
-      || { rm -f -- "$DEST/.$f.tmp.$$"; err "cannot write ${DEST}/${f}"; return 1; }
+    t="$(mktemp "$DEST/.${f}.XXXXXXXX")" || { err "cannot write in ${DEST}"; return 1; }
+    cat -- "$o/$f" > "$t" && mv -f -- "$t" "$DEST/$f" \
+      || { rm -f -- "$t"; err "cannot write ${DEST}/${f}"; return 1; }
   done
-  if (( READY )); then : > "$DEST/READY" || { err "cannot create ${DEST}/READY"; return 1; }; fi
+  if (( READY )); then
+    t=""
+    t="$(mktemp "$DEST/.READY.XXXXXXXX")" && mv -f -- "$t" "$DEST/READY" \
+      || { [[ -n "$t" ]] && rm -f -- "$t"; err "cannot create ${DEST}/READY"; return 1; }
+  fi
   ok "wrote ${DEST}/: cert.pem$( [[ -e "$DEST/chain.pem" ]] && printf ', chain.pem'), privkey.pem$( (( READY )) && printf ', READY')$( (( made )) && printf ' (new folder)')"
   return 0
 }

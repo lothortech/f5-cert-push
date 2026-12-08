@@ -29,6 +29,26 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="241">2.4.1</h2>
+<p>Security fix in <code>f5-cert-sort.sh</code> (new in 2.4.0). <code>f5-cert-push.sh</code> and <code>f5-cert-install.sh</code> are unchanged
+apart from the version.</p>
+<h3 id="fixed">Fixed</h3>
+<ul>
+<li><strong><code>f5-cert-sort.sh</code> could write through a link planted in a shared folder.</strong> When run straight into an
+  upload folder that other users can write to (the manual-upload guide's group folder), it wrote through
+  predictable names (<code>.cert.pem.tmp.&lt;pid&gt;</code>, and <code>READY</code> with <code>: &gt;</code>). Another member of the group could plant a
+  link there, so that the sort, run by someone else or by root, overwrote the link's target. Now each file is
+  written to a new name made by <code>mktemp</code> and renamed into place (<code>READY</code> too); an existing <code>cert.pem</code>,
+  <code>chain.pem</code>, <code>privkey.pem</code>, <code>fullchain.pem</code> or <code>READY</code> that is a link or not a plain file is refused; and a
+  <code>--dest</code> that other users can write to is refused unless it is sticky (the upload folders in the guide are,
+  mode 3770). The install wrapper, which reads the upload folder as root, already refused links and was not
+  affected.</li>
+</ul>
+<h3 id="tests">Tests</h3>
+<ul>
+<li><code>tests/sort.sh</code>: a link planted as <code>READY</code>, a folder named <code>cert.pem</code>, a group-writable folder that is not
+  sticky, the sticky upload-folder mode, and no temporary files left behind (73 checks).</li>
+</ul>
 <h2 id="240">2.4.0</h2>
 <p>From a customer installation (BIG-IP 17.5.1 on an F5OS rSeries tenant, a profile named after the date it was
 made, a server-ssl profile on the same certificate, and certificate files under their CA's names), and the
@@ -88,7 +108,7 @@ helper commands written by hand during it, now part of the tool.</p>
   the tool. Manual-upload guide: sorting files before upload, or into the folder with <code>--ready</code>.</li>
 <li>Testing: the new <code>tests/sort.sh</code> suite and the <code>regress.sh</code> cases <code>i1</code>-<code>i12</code>.</li>
 </ul>
-<h3 id="tests">Tests</h3>
+<h3 id="tests_1">Tests</h3>
 <ul>
 <li><strong><code>tests/sim.sh</code>: the BIG-IP suite against an emulated BIG-IP.</strong> <code>tests/sim/fake-tmsh.py</code> models the parts of
   a BIG-IP the tool and <code>tests/f5.sh</code> use (profiles, virtual servers, certificate objects and their file store,

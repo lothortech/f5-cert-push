@@ -191,6 +191,27 @@ D="$(case_dir ready)"
 cp "$P/new.pem" "$D/in/c.crt"; cp "$P/int.pem" "$D/in/i.crt"; cp "$P/new.key" "$D/in/k.key"
 run "$SORT" courts "$D/in" --dest "$D/out" --ready
 expect_rc 0 "--ready: written"; expect_true "--ready: READY created" test -e "$D/out/READY"
+expect_eq "$(find "$D/out" -name '.*' -type f | wc -l)" 0 "no temporary file is left in the folder"
+
+# A shared folder: nothing is written through a planted link, and a folder others can write to must be sticky.
+D="$(case_dir planted)"
+cp "$P/new.pem" "$D/in/c.crt"; cp "$P/int.pem" "$D/in/i.crt"; cp "$P/new.key" "$D/in/k.key"
+mkdir -m 700 "$D/out"; echo victim > "$D/victim"; ln -s "$D/victim" "$D/out/READY"
+run "$SORT" courts "$D/in" --dest "$D/out" --ready --replace
+expect_rc 1 "a link planted as READY is refused"; expect_has "is a link" "the reason is given"
+expect_eq "$(cat "$D/victim")" victim "the link's target is untouched"
+expect_false "nothing was written" test -e "$D/out/cert.pem"
+rm -f "$D/out/READY"; mkdir "$D/out/cert.pem"
+run "$SORT" courts "$D/in" --dest "$D/out" --replace
+expect_rc 1 "a folder named cert.pem is refused"
+rmdir "$D/out/cert.pem"; chmod 770 "$D/out"
+run "$SORT" courts "$D/in" --dest "$D/out"
+expect_rc 1 "a group-writable folder that is not sticky is refused"; expect_has "not sticky" "the reason is given"
+chmod 3770 "$D/out"
+run "$SORT" courts "$D/in" --dest "$D/out" --ready
+expect_rc 0 "a group-writable sticky folder (the upload folder's mode) is accepted"
+expect_true "READY is a plain file" test -f "$D/out/READY" -a ! -L "$D/out/READY"
+expect_eq "$(find "$D/out" -name '.*' -type f | wc -l)" 0 "no temporary file is left in the shared folder"
 
 D="$(case_dir dry)"
 cp "$P/new.pem" "$D/in/c.crt"; cp "$P/int.pem" "$D/in/i.crt"; cp "$P/new.key" "$D/in/k.key"

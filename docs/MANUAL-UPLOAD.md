@@ -130,7 +130,9 @@ never need access to `/etc/f5-certs`.
    /opt/f5-cert-push/f5-cert-sort.sh www /path/to/files/ --dest /srv/f5-certs/incoming/www --ready
    ```
 
-   Add `--replace` if the folder still holds the previous upload's files.
+   Add `--replace` if the folder still holds the previous upload's files. In a folder other users can write to,
+   `f5-cert-sort.sh` writes each file under a new temporary name and renames it into place, refuses a planted
+   link, and refuses a folder that is not sticky (the folders made in step 3 are, mode 3770).
 
    ```bash
    sftp certop@certserver

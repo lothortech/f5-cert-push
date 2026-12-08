@@ -306,6 +306,40 @@ own connections) and pins nothing outside its temporary directory.</p>
 </tr>
 </tbody>
 </table>
+<h2 id="results-for-241">Results for 2.4.1</h2>
+<p>Only <code>f5-cert-sort.sh</code> changed (and the version elsewhere), so the BIG-IP suite was not rerun; its 2.4.0
+result stands.</p>
+<table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Where</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sort.sh</code></td>
+<td>webserver-101, as a user and as root</td>
+<td>73 passed</td>
+</tr>
+<tr>
+<td><code>offline.sh</code>, <code>regress.sh</code>, <code>install.sh</code></td>
+<td>webserver-101 (<code>install.sh</code> as root)</td>
+<td>251 passed; 84 passed, 1 skipped; 154 passed</td>
+</tr>
+<tr>
+<td><code>shellcheck -S warning</code></td>
+<td>webserver-101</td>
+<td><code>f5-cert-sort.sh</code> and <code>tests/sort.sh</code> clean</td>
+</tr>
+<tr>
+<td><code>tools/check-docs.py</code></td>
+<td>Windows, Python 3</td>
+<td>OK</td>
+</tr>
+</tbody>
+</table>
 <h2 id="results-for-240">Results for 2.4.0</h2>
 <table>
 <thead>
