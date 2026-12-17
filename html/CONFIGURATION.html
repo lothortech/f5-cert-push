@@ -90,7 +90,13 @@ contain no <code>..</code> and no <code>//</code>.</p>
 <td><code>backup_dir_local</code></td>
 <td><code>/var/backups/f5-cert-push</code></td>
 <td></td>
-<td>Directory <strong>on this host</strong> for the verified copy: <code>&lt;dir&gt;/&lt;f5 name&gt;/&lt;object_prefix&gt;/&lt;time&gt;/</code>. Created mode 0700.</td>
+<td>Directory <strong>on this host</strong> for the verified copy: <code>&lt;dir&gt;/&lt;f5 name&gt;/&lt;object_prefix&gt;/&lt;time&gt;/</code>. Created mode 0700. The run records (<code>run_records</code>) go in <code>&lt;dir&gt;/_runs/</code>.</td>
+</tr>
+<tr>
+<td><code>run_records</code></td>
+<td><code>500</code></td>
+<td></td>
+<td>How many run records to keep in <code>&lt;backup_dir_local&gt;/_runs/</code>. Every deploy, <code>--check</code>, <code>--dry-run</code>, <code>--rollback</code> and <code>--rename-profile</code> writes one small JSON file (mode 0600) saying what was asked, what happened and the exit code, so a failure from cron or certbot can be found afterwards. The newest <code>run_records</code> are kept. <code>0</code> turns them off. See <a href="OPERATIONS.html#7-logs-and-output">Operations, 7</a>.</td>
 </tr>
 <tr>
 <td><code>strict_host_key_checking</code></td>

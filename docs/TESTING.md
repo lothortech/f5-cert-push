@@ -172,6 +172,16 @@ own connections) and pins nothing outside its temporary directory.
 | **s25** rename a client-ssl profile (2.4.0) | `--rename-profile` of a date-named profile used by a virtual server (with a server-ssl profile beside it, and a child profile): the dry run lists the virtual server and warns about the child, and changes nothing; the rename makes a copy with the same certificate and settings, moves the virtual server (context kept), keeps the old profile, saves, prints the configuration line to change, and keeps `old-profile.conf` and the undo script on the BIG-IP and here; a second rename to the same name is refused; the undo script moves the virtual server back and deletes the copy; a missing profile and another partition are refused |
 | **s26** rename a server-ssl profile (2.4.0) | The same for a server-ssl profile (context `serverside` kept); a deployment then uses the new name and leaves the old profile alone |
 | **s27** discovery of server-ssl (2.4.0) | `--discover` lists a server-ssl profile that has a certificate, counts those without; the draft puts it in the same deployment as the client-ssl profile on the same certificate, leaves out the one without a certificate, says to rename the draft, and is a valid configuration |
+| **s28** `--json` and run records (2.5.0) | needs `python3` to read the JSON. `--discover --json`, `--check --json` (current: exit 0, `UPTODATE`; outdated: exit 4, `OUTDATED`), `--deploy --json` (the result names the backup set), `--list-backups --json` (that set is listed on the BIG-IP and locally), an unknown deployment (exit 2, still one valid document); stdout is only the JSON, the text is on stderr; read-only actions leave no run record, each `--check` leaves one (mode 0600, with trigger, mode and result), and `F5_CERT_PUSH_TRIGGER` sets the trigger |
+
+## Results for the unreleased `--json` / run-record change (M1)
+
+| Suite | Where | Result |
+|---|---|---|
+| `f5.sh` (BIG-IP suite), every scenario s1-s28 and p1-p10 | webserver-101, as root, against the lab pair (f5a active, f5b standby, BIG-IP 17.1.3.4 VE) | 508 passed, 0 failed, 0 skipped; no cleanup warnings |
+| `offline.sh`, `regress.sh`, `sort.sh` | webserver-101 | 266 passed; 86 passed, 1 skipped; 73 passed |
+| `sim.sh single`, `sim.sh pair` | webserver-101 | 361 passed; 499 passed |
+| `shellcheck -S warning` | webserver-101 | `f5-cert-push.sh`: the same 6 warnings as before, none new |
 
 ## Results for 2.4.1
 

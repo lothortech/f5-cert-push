@@ -543,6 +543,38 @@ cert = ok
 run "$BIN" --config "$CF" --validate; expect_rc 1 "--validate without a selector checks every certificate"; expect_has "cert 'bad'" "the failing certificate is named"
 run "$BIN" --config "$CF" --validate --deploy d; expect_rc 0 "--validate --deploy checks only that deployment's certificate"
 
+# --json: one valid document on stdout, the text on stderr, the same exit codes
+if command -v python3 >/dev/null 2>&1; then
+  # shellcheck disable=SC2034   # RC and OUT are read by the expect_ helpers
+  jj() { "$BIN" --config "$CF" "$@" --json >"${TMP}/o.json" 2>"${TMP}/o.err"; RC=$?; OUT="$(cat "${TMP}/o.err")"; }
+  jx() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=eval(sys.argv[2]); print(" ".join(map(str,r)) if isinstance(r,tuple) else r)' "${TMP}/o.json" "$1" 2>&1; }
+  jj --list
+  expect_rc 0 "--list --json exits 0"
+  expect_eq "$(jx "d['schema'], d['action'], d['status'], d['exit_code'], d['tool']")" "1 list ok 0 f5-cert-push" "--list --json: the envelope"
+  expect_eq "$(jx "d['deployments'][0]['name'], d['deployments'][0]['certificate'], d['deployments'][0]['bigips'][0]['host']")" "d ok 10.0.0.1" "--list --json: the deployment, certificate and BIG-IP"
+  expect_has "deployment d" "--list --json: the text output went to stderr"
+  jj --validate --deploy d
+  expect_rc 0 "--validate --json exits 0"
+  expect_eq "$(jx "d['certificates'][0]['name'], d['certificates'][0]['status'], len(d['certificates'][0]['sha256'])")" "ok ok 64" "--validate --json: the certificate and its fingerprint"
+  expect_eq "$(jx "d['certificates'][0]['days_left'] > 0")" "True" "--validate --json: days left is a number"
+  jj --validate
+  expect_rc 1 "--validate --json with a bad certificate exits 1"
+  expect_eq "$(jx "d['status'], sorted(c['status'] for c in d['certificates'])")" "failed ['fail', 'ok']" "--validate --json: both certificates, one failed"
+  expect_eq "$(jx "any('bad' in e for e in d['errors'])")" "True" "--validate --json: the failure is in errors"
+  jj --deploy nosuch --dry-run
+  expect_rc 2 "--json with an unknown deployment exits 2"
+  expect_eq "$(jx "d['status'], d['exit_code'], any('no such deployment' in e for e in d['errors'])")" "usage 2 True" "the usage error is a valid document too"
+  "$BIN" --config /nonexistent/x.conf --list --json >"${TMP}/o.json" 2>/dev/null
+  # shellcheck disable=SC2034
+  RC=$?
+  expect_rc 2 "--json with a missing config exits 2"
+  expect_eq "$(jx "d['status'], len(d['errors'])")" "usage 1" "a missing configuration is still reported as JSON"
+  "$BIN" --version --json >"${TMP}/o.json" 2>/dev/null
+  expect_eq "$(head -c1 "${TMP}/o.json")" "f" "--version --json prints the plain version"
+else
+  t_skip "--json tests" "python3 is needed to check the JSON"
+fi
+
 # the scratch directory is cleaned up
 BEFORE="$(ls -d "${TMPDIR:-/tmp}"/f5-cert-push.* /dev/shm/f5-cert-push.* 2>/dev/null | wc -l)"
 run "$BIN" --config "$CF" --validate --deploy d

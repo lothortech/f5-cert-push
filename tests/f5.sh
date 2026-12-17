@@ -1138,6 +1138,66 @@ run "$BIN" --config "${TMP}/draft27.conf" --list
 expect_rc 0 "the draft is a valid configuration (--list)"
 fi
 
+#######################################################################
+if want s28; then
+echo "== s28: --json output and the per-run result record"
+#######################################################################
+if ! command -v python3 >/dev/null 2>&1; then
+  t_skip "s28" "python3 is needed to check the JSON"
+else
+jrun() { "$BIN" --config "$CF" "$@" --json >"${TMP}/j.json" 2>"${TMP}/j.err"; RC=$?; OUT="$(cat "${TMP}/j.err")"; }
+jx() { python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); r=eval(sys.argv[2]); print(" ".join(map(str,r)) if isinstance(r,tuple) else r)' "${TMP}/j.json" "$1" 2>&1; }
+use_cert h
+conf "[deploy:srv]
+f5 = t
+cert = zt
+profile = zzz-t4
+server_profile = zzz-s1
+"
+tool --deploy srv --force
+expect_rc 0 "the deployment this scenario reads back"
+rm -rf "${BK}/_runs"
+# --discover
+jrun --discover --f5 t
+expect_rc 0 "--discover --json exits 0"
+expect_eq "$(jx "d['schema'], d['action'], d['status'], d['exit_code']")" "1 discover ok 0" "the envelope identifies the run"
+expect_eq "$(jx "d['bigips'][0]['read']")" "True" "the BIG-IP is reported as read"
+expect_true "the BIG-IP version is reported" test -n "$(jx "d['bigips'][0]['version']")"
+expect_eq "$(jx "[p['profile'] for p in d['bigips'][0]['client_ssl'] if p['profile'] == 'zzz-t4'][0]")" "zzz-t4" "a client-ssl profile is listed"
+expect_eq "$(jx "[p['certificate'] for p in d['bigips'][0]['server_ssl'] if p['profile'] == 'zzz-s1'][0] != ''")" "True" "a server-ssl profile is listed with its certificate"
+expect_true "the text output went to stderr, not stdout" grep -q 'zzz-t4' "${TMP}/j.err"
+expect_false "a read-only action writes no run record" test -d "${BK}/_runs"
+# --check: current, then outdated
+jrun --deploy srv --check
+expect_rc 0 "--check --json of a current deployment exits 0"
+expect_eq "$(jx "d['mode'], d['results'][0]['result'], d['results'][0]['deployment'], d['results'][0]['bigip']")" "check UPTODATE srv t" "the result is reported per deployment and BIG-IP"
+use_cert g
+jrun --deploy srv --check
+expect_rc 4 "--check --json of an outdated deployment exits 4"
+expect_eq "$(jx "d['status'], d['results'][0]['result'], d['results'][0]['exit_code']")" "outdated OUTDATED 4" "the status and result say outdated"
+# the run records
+expect_eq "$(ls "${BK}/_runs" | wc -l | tr -d ' ')" "2" "each --check run left a record"
+REC="$(ls "${BK}/_runs/"*.json | tail -1)"
+expect_eq "$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(d["trigger"], d["mode"], d["status"], d["results"][0]["result"])' "$REC")" "cli check outdated OUTDATED" "the record has the trigger, mode and result"
+expect_eq "$(stat -c %a "$REC")" "600" "a record is private to its owner"
+F5_CERT_PUSH_TRIGGER=certbot jrun --deploy srv --check
+expect_eq "$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["trigger"])' "$(ls "${BK}/_runs/"*.json | tail -1)")" "certbot" "F5_CERT_PUSH_TRIGGER names the trigger"
+# a deployment, then its backup sets
+jrun --deploy srv
+expect_rc 0 "--deploy --json exits 0"
+expect_eq "$(jx "d['mode'], d['results'][0]['result'], bool(d['results'][0]['backup_set'])")" "deploy UPDATED True" "the result names the backup set the run made"
+SETID="$(jx "d['results'][0]['backup_set']")"
+jrun --list-backups --deploy srv
+expect_rc 0 "--list-backups --json exits 0"
+expect_eq "$(jx "any(b['set'] == '${SETID}' and b['where'] == 'remote' for b in d['backups'])")" "True" "the backup set is listed on the BIG-IP"
+expect_eq "$(jx "any(b['set'] == '${SETID}' and b['where'] == 'local' for b in d['backups'])")" "True" "and in the local copies"
+# a failure still yields one valid document
+jrun --deploy nosuch --check
+expect_rc 2 "an unknown deployment exits 2"
+expect_eq "$(jx "d['status'], len(d['errors']) > 0")" "usage True" "the error envelope carries the message"
+fi
+fi
+
 peer_entries() {   # like entries, on the peer
   f5p "tmsh -q list ltm profile client-ssl $1 cert-key-chain" | awk '
     function flush() { if (e != "") print e, c }

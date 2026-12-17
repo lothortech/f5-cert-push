@@ -66,6 +66,14 @@ SEL_ALL=0
 ROLLBACK_SET=""
 declare -a SEL_DEPLOY=() SEL_ENV=() SEL_F5=() SEL_LINEAGE=()
 
+JSON=0                  # --json: stdout carries one JSON document, everything else goes to stderr
+JSON_FD=0               # 1 once fd 3 holds the original stdout
+CFG_LOADED=0            # 1 once the configuration has been read and is valid
+ACTION_RAN=0            # 1 once the action started (its data is then reported)
+RUN_START_EPOCH=0
+RUN_TRIGGER=""
+declare -a MSG_ERRORS=() MSG_WARNINGS=()   # what err() and warn() reported in this process (for --json, run records)
+
 WORK=""                 # private scratch directory (tmpfs when available)
 LOG_FILE=""
 JOB_TAG=""
@@ -97,8 +105,8 @@ _fmt() { local tag="$1"; shift; printf '%s %s%s\n' "$tag" "${JOB_TAG:+[${JOB_TAG
 
 info() { local l; l="$(_fmt '[*]' "$@")"; _logfile "$l"; if (( ! QUIET )); then printf '%s\n' "$l"; fi; }
 ok()   { local l; l="$(_fmt '[+]' "$@")"; _logfile "$l"; if (( ! QUIET )); then printf '%s\n' "$l"; fi; }
-warn() { local l; l="$(_fmt '[!]' "$@")"; _logfile "$l"; printf '%s\n' "$l" >&2; }
-err()  { local l; l="$(_fmt '[-]' "$@")"; _logfile "$l"; printf '%s\n' "$l" >&2; }
+warn() { local l m="$*"; l="$(_fmt '[!]' "$@")"; _logfile "$l"; printf '%s\n' "$l" >&2; if (( ${#MSG_WARNINGS[@]} < 100 )); then MSG_WARNINGS+=("${JOB_TAG:+[${JOB_TAG}] }${m:0:1000}"); fi; }
+err()  { local l m="$*"; l="$(_fmt '[-]' "$@")"; _logfile "$l"; printf '%s\n' "$l" >&2; if (( ${#MSG_ERRORS[@]} < 100 )); then MSG_ERRORS+=("${JOB_TAG:+[${JOB_TAG}] }${m:0:1000}"); fi; }
 die()  { err "$@"; exit "${EX_ERR}"; }
 usage_die() { err "$@"; echo "Try: ${SELF_BIN} --help" >&2; exit "${EX_USAGE}"; }
 
@@ -132,6 +140,9 @@ cleanup() {
   f5_close
   release_all_locks
   wipe_dir "${WORK}"
+  # The JSON report and the run record, last, and in a subshell: nothing in them can change the exit
+  # status, or stop the cleanup above.
+  ( json_finish "$rc" ) 2>/dev/null || true
   exit "$rc"
 }
 
@@ -221,6 +232,7 @@ trap 'on_signal HUP' HUP
 #######################################################################
 declare -A BUILTIN=(
   [keep]=4
+  [run_records]=500
   [backup_dir_local]=/var/backups/f5-cert-push
   [backup_dir_remote]=/shared/cert-backups
   [strict_host_key_checking]=yes
@@ -286,6 +298,8 @@ OPTIONS
                      (with --rename-profile: use an existing NEW profile)
   --fail-fast        stop after the first deployment that fails
   --quiet            print only warnings, errors and the final summary
+  --json             machine-readable: stdout is ONE JSON document written when the run ends
+                     (the usual text goes to stderr); same exit codes. See docs/OPERATIONS.md
   --version          print the version
   -h, --help         this text
 
@@ -310,18 +324,20 @@ CFG_ERRORS=0
 cfg_err() {   # cfg_err LINENO MESSAGE
   CFG_ERRORS=$((CFG_ERRORS + 1))
   printf '%s:%s: %s\n' "${CONFIG_FILE}" "$1" "$2" | sanitize >&2
+  if (( ${#MSG_ERRORS[@]} < 100 )); then MSG_ERRORS+=("${CONFIG_FILE}:$1: $2"); fi
 }
 
 cfg_err_sec() {  # errors found after parsing, attributed to a section
   CFG_ERRORS=$((CFG_ERRORS + 1))
   printf '%s: [%s] %s\n' "${CONFIG_FILE}" "$1" "$2" | sanitize >&2
+  if (( ${#MSG_ERRORS[@]} < 100 )); then MSG_ERRORS+=("${CONFIG_FILE}: [$1] $2"); fi
 }
 
 key_allowed() {   # key_allowed TYPE KEY
   case "$1" in
     defaults)
       case "$2" in
-        keep|backup_dir_local|backup_dir_remote|strict_host_key_checking|known_hosts_file|connect_timeout|remote_timeout|remote_lock_stale_minutes|connection_reuse|log_file|lock_dir|min_days_valid|auto_rollback|verify_unreachable|verify_from|chain_check|fixed_names|allow_standby|sync|sync_timeout) return 0 ;;
+        keep|run_records|backup_dir_local|backup_dir_remote|strict_host_key_checking|known_hosts_file|connect_timeout|remote_timeout|remote_lock_stale_minutes|connection_reuse|log_file|lock_dir|min_days_valid|auto_rollback|verify_unreachable|verify_from|chain_check|fixed_names|allow_standby|sync|sync_timeout) return 0 ;;
       esac ;;
     f5)
       case "$2" in
@@ -355,6 +371,7 @@ parse_config() {
 
   if [[ ! -r "$file" || ! -f "$file" ]]; then
     echo "${PROG}: cannot read config file: ${file}" >&2
+    MSG_ERRORS+=("cannot read config file: ${file}")
     exit "${EX_USAGE}"
   fi
 
@@ -483,7 +500,7 @@ check_value() {   # check_value KEY VALUE
       is_path "$val" || { echo "'${key}' must be an absolute path using only letters, digits and . _ / + @ = , : ~ - (no spaces, no '..')"; return 1; } ;;
     strict_host_key_checking)
       [[ "$val" == yes || "$val" == accept-new ]] || { echo "'strict_host_key_checking' must be yes or accept-new"; return 1; } ;;
-    keep|min_days_valid)
+    keep|min_days_valid|run_records)
       is_uint "$val" || { echo "'${key}' must be a non-negative whole number"; return 1; } ;;
     connect_timeout|remote_timeout|remote_lock_stale_minutes|sync_timeout)
       if ! is_uint "$val" || (( 10#$val < 1 )); then echo "'${key}' must be a positive number of seconds"; return 1; fi ;;
@@ -994,7 +1011,7 @@ f5_sh() {
   shift
   for a in "$@"; do q+=" $(printf '%q' "$a")"; done
   printf '%s\n' "$script" \
-    | timeout "${REMOTE_TIMEOUT}" ssh "${SSH_OPTS[@]}" -- "${F5_USER}@${F5_HOST}" "bash -s --${q}" 2>"${WORK}/ssh.err" \
+    | timeout "${REMOTE_TIMEOUT}" ssh "${SSH_OPTS[@]}" -- "${F5_USER}@${F5_HOST}" "bash -s --${q}" 2>"${WORK}/ssh.err" 3>&- \
     || rc=$?
   return "$rc"
 }
@@ -1004,7 +1021,7 @@ remote_err() { head -c 1500 "${WORK}/ssh.err" 2>/dev/null | sanitize; }
 f5_put() {   # f5_put LOCALFILE REMOTEPATH
   local src="$1" dst="$2" rc=0
   timeout "${REMOTE_TIMEOUT}" ssh "${SSH_OPTS[@]}" -- "${F5_USER}@${F5_HOST}" \
-    "umask 077; cat > $(printf '%q' "$dst")" <"$src" 2>"${WORK}/ssh.err" || rc=$?
+    "umask 077; cat > $(printf '%q' "$dst")" <"$src" 2>"${WORK}/ssh.err" 3>&- || rc=$?
   return "$rc"
 }
 
@@ -1013,14 +1030,14 @@ f5_get() {   # f5_get REMOTEPATH LOCALFILE
   # stdin from /dev/null: ssh would otherwise read (and swallow) the caller's
   # stdin, for example the rest of a list being read in a while-loop.
   timeout "${REMOTE_TIMEOUT}" ssh "${SSH_OPTS[@]}" -- "${F5_USER}@${F5_HOST}" \
-    "cat -- $(printf '%q' "$src")" >"$dst" 2>"${WORK}/ssh.err" </dev/null || rc=$?
+    "cat -- $(printf '%q' "$src")" >"$dst" 2>"${WORK}/ssh.err" </dev/null 3>&- || rc=$?
   return "$rc"
 }
 
 # Close the shared connection (if any) to the BIG-IP currently loaded.
 f5_close() {
   (( SSH_MUX )) || return 0
-  timeout 10 ssh "${SSH_OPTS[@]}" -O exit -- "${F5_USER}@${F5_HOST}" >/dev/null 2>&1 || true
+  timeout 10 ssh "${SSH_OPTS[@]}" -O exit -- "${F5_USER}@${F5_HOST}" >/dev/null 2>&1 3>&- || true
   return 0
 }
 
@@ -3337,10 +3354,12 @@ select_jobs() {
 #######################################################################
 # Actions
 #######################################################################
-declare -a RES_JOB=() RES_RESULT=() RES_RC=() RES_MSG=()
+declare -a LB_ROWS=()   # for --json: "DEPLOY|F5|SET|FILES|remote" and "DEPLOY|F5|SET||local"
+declare -a RES_JOB=() RES_RESULT=() RES_RC=() RES_MSG=() RES_SET=()
 
 record_result() {   # record_result JOB
   RES_JOB+=("$1"); RES_RESULT+=("${J_RESULT:-FAILED}"); RES_RC+=("${J_RC}"); RES_MSG+=("${J_MSG}")
+  RES_SET+=("${J_BDIR_R:+${J_TS}}")   # the backup set this job made (what --rollback --set takes), if it made one
 }
 
 overall_exit() {
@@ -3480,6 +3499,9 @@ declare -A D_SELF=() D_FO=() D_VER=() D_PAIR=() D_NENT=()
 # D_ROWS "F5|PROFILE|ENTRY|CERT|CHAIN|KEY" (client-ssl), D_SROWS "S|F5|PROFILE|CERT|CHAIN|KEY"
 # (server-ssl), D_VS "F5|PROFILE|VIRTUAL|HOST:PORT", D_CERTS "F5|CERT|FP|EXPIRY|CN".
 declare -a D_ROWS=() D_SROWS=() D_VS=() D_CERTS=()
+# For --json: D_DG "F5|GROUP|TYPE|AUTOSYNC|STATUS|MEMBERS", D_UNUSED "F5|CERT|CN|EXPIRY",
+# D_COUNTS "F5|DEFAULT_CLIENT|NOCERT_SERVER|KEPT_VERSIONS|SKIPPED" (written last: its presence means the BIG-IP was read).
+declare -a D_DG=() D_UNUSED=() D_COUNTS=() DISC_WHICH=()
 
 discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_ROWS/D_VS/D_CERTS
   local f5n="$1" out rc=0 tag a b c d e f g key m pa
@@ -3502,6 +3524,7 @@ discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_RO
   for g in $(printf '%s\n' "${!DG_TYPE[@]}" | sort); do
     csv_has "$X_SELF" "${DG_MEM[$g]}" || continue
     printf '   device group %-22s %-14s auto-sync %-9s %-16s members: %s\n' "$g" "${DG_TYPE[$g]}" "${DG_AUTO[$g]:-disabled}" "${DG_STAT[$g]:-(status unknown)}" "${DG_MEM[$g]//,/, }" | sanitize
+    D_DG+=("${f5n}|${g}|${DG_TYPE[$g]}|${DG_AUTO[$g]:-disabled}|${DG_STAT[$g]:-}|${DG_MEM[$g]}")
     if [[ "${DG_TYPE[$g]}" == sync-failover && "${DG_MEM[$g]}" == *,* ]]; then
       nsf=$((nsf + 1))
       # shellcheck disable=SC2086   # the member list is split on purpose
@@ -3610,12 +3633,14 @@ discover_one() {   # discover_one F5NAME   -> prints the report; appends to D_RO
     echo "   certificates not used by any client-ssl or server-ssl profile:"
     for cc in "${unused[@]}"; do
       printf '      %-44s %s, expires %s\n' "$cc" "${cn[$cc]:+CN ${cn[$cc]}}" "${exp[$cc]:-?}" | sanitize
+      D_UNUSED+=("${f5n}|${cc}|${cn[$cc]:-}|${exp[$cc]:-}")
     done
   fi
   if (( ${#kept[@]} > 0 )); then
     printf '   %d older certificate version(s) kept by f5-cert-push for rollback (pruned to "keep")\n' "${#kept[@]}"
   fi
   if (( skipped > 0 )); then warn "skipped ${skipped} profile entr$( (( skipped == 1 )) && printf 'y' || printf 'ies') whose names contain unexpected characters"; fi
+  D_COUNTS+=("${f5n}|${n_def}|${n_sdef}|${#kept[@]}|${skipped}")
   f5_close
   return 0
 }
@@ -3629,6 +3654,7 @@ action_discover() {
     for f5n in ${F5S[@]+"${F5S[@]}"}; do which+=("$f5n"); done
   fi
   (( ${#which[@]} > 0 )) || usage_die "--discover: the configuration defines no [f5:NAME] section"
+  DISC_WHICH=("${which[@]}")
   if [[ -n "$WRITE_CONFIG" && -e "$WRITE_CONFIG" ]]; then usage_die "--write-config: ${WRITE_CONFIG} already exists; give a new file name"; fi
   for f5n in "${which[@]}"; do discover_one "$f5n" || status=1; done
   JOB_TAG=""
@@ -3854,11 +3880,14 @@ action_list_backups() {
     out="$(f5_sh "${R_LISTB}" "$root")" || rc=$?
     if (( rc != 0 )); then err "cannot list: $(remote_err)"; status="${EX_ERR}"; f5_close; continue; fi
     while IFS='|' read -r tag a b; do
-      if [[ "$tag" == SET && "$a" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then info "  ${a}  (${b} files)"; fi
+      if [[ "$tag" == SET && "$a" =~ ^[0-9]{8}-[0-9]{6}$ ]]; then info "  ${a}  (${b} files)"; LB_ROWS+=("${dep}|${f5}|${a}|${b}|remote"); fi
     done <<<"$out"
     f5_close
     info "local copies in $(eff backup_dir_local)/${f5}/${prefix}:"
     ls -1 "$(eff backup_dir_local)/${f5}/${prefix}" 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}$' | sed 's/^/  /' || true
+    if (( JSON )); then
+      for a in $(ls -1 "$(eff backup_dir_local)/${f5}/${prefix}" 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}$'); do LB_ROWS+=("${dep}|${f5}|${a}||local"); done
+    fi
   done
   JOB_TAG=""
   return "$status"
@@ -4381,6 +4410,7 @@ parse_args() {
       --force)        FORCE=1; shift ;;
       --fail-fast)    FAIL_FAST=1; shift ;;
       --quiet)        QUIET=1; shift ;;
+      --json)         shift ;;   # handled first thing in main (stdout must be moved before anything prints)
       --version)      echo "${PROG} ${VERSION}"; exit 0 ;;
       -h|--help)      usage; exit 0 ;;
       *)              usage_die "unknown option: $1" ;;
@@ -4424,8 +4454,248 @@ make_work_dir() {
   exit "${EX_ERR}"
 }
 
+#######################################################################
+# --json and the per-run result record
+#
+# With --json the real stdout is saved on fd 3 and everything the tool normally
+# prints goes to stderr; ONE JSON document is written to fd 3 when the run ends
+# (from the EXIT trap, so errors and usage mistakes get one too). The text output
+# code is not involved. A record of every run that acts (deploy, --check,
+# --dry-run, --rollback, --rename-profile) is also kept under
+# <backup_dir_local>/_runs/, JSON mode or not. Both are best effort: a failure
+# here never changes the exit status.
+#######################################################################
+JSON_SCHEMA=1
+
+jq_s() {   # jq_s TEXT  -> a JSON string (printable ASCII only; anything else is dropped)
+  local s="$1"
+  s="${s//\\/\\\\}"; s="${s//\"/\\\"}"; s="${s//$'\t'/\\t}"; s="${s//$'\n'/\\n}"
+  s="${s//[^ -~]/}"
+  printf '"%s"' "$s"
+}
+jq_n() { if [[ "${1:-}" =~ ^-?[0-9]+$ ]]; then printf '%s' "$1"; else printf 'null'; fi; }   # a number, else null
+jq_b() { if [[ "${1:-}" == yes || "${1:-}" == 1 || "${1:-}" == true ]]; then printf 'true'; else printf 'false'; fi; }
+jq_arr() {   # jq_arr ITEM...  -> ["a","b"]
+  local i out="" sep=""
+  for i in "$@"; do out+="${sep}$(jq_s "$i")"; sep=","; done
+  printf '[%s]' "$out"
+}
+jq_lines() {   # jq_lines MULTILINE  -> an array of its non-empty lines
+  local l out="" sep=""
+  while IFS= read -r l; do [[ -n "$l" ]] || continue; out+="${sep}$(jq_s "$l")"; sep=","; done <<<"$1"
+  printf '[%s]' "$out"
+}
+
+json_status() {   # json_status RC
+  case "$1" in
+    0) printf ok ;; 1) printf failed ;; 2) printf usage ;; 3) printf rolled_back ;; 4) printf outdated ;;
+    5) printf critical ;; 6) printf locked ;; 130) printf interrupted ;; *) printf failed ;;
+  esac
+}
+
+json_mode() {
+  case "$ACTION" in
+    run) if (( CHECK_ONLY )); then printf check; elif (( DRY_RUN )); then printf dry-run; else printf deploy; fi ;;
+    rename-profile) if (( DRY_RUN )); then printf dry-run; else printf rename-profile; fi ;;
+    *) printf '%s' "$ACTION" ;;
+  esac
+}
+
+json_results() {
+  local i out="" sep="" job dep f5
+  for i in "${!RES_JOB[@]}"; do
+    job="${RES_JOB[$i]}"; dep="${job%%@*}"; f5="${job#*@}"
+    out+="${sep}{\"job\":$(jq_s "$job"),\"deployment\":$(jq_s "$dep"),\"bigip\":$(jq_s "$f5"),\"result\":$(jq_s "${RES_RESULT[$i]}"),\"exit_code\":$(jq_n "${RES_RC[$i]}"),\"message\":$(jq_s "${RES_MSG[$i]}"),\"backup_set\":$(jq_s "${RES_SET[$i]:-}")}"
+    sep=","
+  done
+  printf '[%s]' "$out"
+}
+
+json_list() {
+  local d f5n s out="" sep="" bs bsep j filtered=0
+  local -A chosen=()
+  if (( SEL_ALL || ${#SEL_DEPLOY[@]} > 0 || ${#SEL_ENV[@]} > 0 || ${#SEL_LINEAGE[@]} > 0 || ${#SEL_F5[@]} > 0 )); then
+    filtered=1
+    for j in ${JOBS[@]+"${JOBS[@]}"}; do chosen[${j%%|*}]=1; done
+  fi
+  for d in ${DEPLOYS[@]+"${DEPLOYS[@]}"}; do
+    if (( filtered )) && [[ -z "${chosen[$d]+x}" ]]; then continue; fi
+    s="deploy:${d}"; bs=""; bsep=""
+    for f5n in $(deploy_f5s "$d"); do
+      if (( ${#SEL_F5[@]} > 0 )) && ! in_list "$f5n" "${SEL_F5[@]}"; then continue; fi
+      bs+="${bsep}{\"name\":$(jq_s "$f5n"),\"host\":$(jq_s "${CFG[f5:${f5n}|host]}"),\"port\":$(jq_n "$(eff port "f5:${f5n}")"),\"user\":$(jq_s "$(eff user "f5:${f5n}")"),\"partition\":$(jq_s "$(eff partition "f5:${f5n}")")}"
+      bsep=","
+    done
+    out+="${sep}{\"name\":$(jq_s "$d"),\"enabled\":$(jq_b "$(eff_bool enabled "$s")"),\"env\":$(jq_s "${CFG[$s|env]:-}"),\"certificate\":$(jq_s "${CFG[$s|cert]}"),\"prefix\":$(jq_s "$(cert_prefix "${CFG[$s|cert]}")"),\"bigips\":[${bs}],\"profiles\":$(jq_lines "${CFG[$s|profile]-}"),\"server_profiles\":$(jq_lines "${CFG[$s|server_profile]-}"),\"verify\":$(jq_lines "${CFG[$s|verify]-}"),\"verify_from\":$(jq_s "$(eff verify_from "$s")")}"
+    sep=","
+  done
+  printf '"deployments":[%s]' "$out"
+}
+
+json_validate() {
+  local c out="" sep="" st
+  for c in ${CERTS[@]+"${CERTS[@]}"}; do
+    st="${CERT_STATE[$c]:-not_checked}"
+    out+="${sep}{\"name\":$(jq_s "$c"),\"status\":$(jq_s "$st")"
+    if [[ "$st" == ok ]]; then
+      out+=",\"subject\":$(jq_s "${CERT_SUBJ[$c]:-}"),\"san\":$(jq_s "${CERT_SAN[$c]:-}"),\"not_after\":$(jq_s "${CERT_END[$c]:-}"),\"days_left\":$(jq_n "${CERT_DAYS[$c]:-}"),\"algorithm\":$(jq_s "${CERT_ALGO[$c]:-}"),\"sha256\":$(jq_s "${CERT_FP[$c]:-}")"
+    fi
+    out+="}"; sep=","
+  done
+  printf '"certificates":[%s]' "$out"
+}
+
+json_vs_for() {   # json_vs_for F5 PROFILE  -> [{"name":..,"destination":..}]
+  local g out="" sep=""
+  local -a vp=()
+  for g in ${D_VS[@]+"${D_VS[@]}"}; do
+    IFS='|' read -r -a vp <<<"$g"
+    if [[ "${vp[0]}" == "$1" && "${vp[1]}" == "$2" ]]; then
+      out+="${sep}{\"name\":$(jq_s "${vp[2]}"),\"destination\":$(jq_s "${vp[3]:-}")}"; sep=","
+    fi
+  done
+  printf '[%s]' "$out"
+}
+
+json_discover() {
+  local f5n out="" sep="" row a b c d e f
+  local ok_read co dgs dsep cl csep sv ssep ce csep2 un usep
+  local -a mem=()
+  for f5n in ${DISC_WHICH[@]+"${DISC_WHICH[@]}"}; do
+    ok_read=false; co=""
+    for row in ${D_COUNTS[@]+"${D_COUNTS[@]}"}; do
+      IFS='|' read -r a b c d e <<<"$row"
+      if [[ "$a" == "$f5n" ]]; then
+        ok_read=true
+        co="\"default_client_entries\":$(jq_n "$b"),\"server_without_cert\":$(jq_n "$c"),\"kept_versions\":$(jq_n "$d"),\"skipped\":$(jq_n "$e")"
+      fi
+    done
+    dgs=""; dsep=""
+    for row in ${D_DG[@]+"${D_DG[@]}"}; do
+      IFS='|' read -r a b c d e f <<<"$row"
+      [[ "$a" == "$f5n" ]] || continue
+      mem=(); IFS=',' read -r -a mem <<<"$f"
+      dgs+="${dsep}{\"name\":$(jq_s "$b"),\"type\":$(jq_s "$c"),\"auto_sync\":$(jq_s "$d"),\"status\":$(jq_s "$e"),\"members\":$(jq_arr ${mem[@]+"${mem[@]}"})}"; dsep=","
+    done
+    cl=""; csep=""
+    for row in ${D_ROWS[@]+"${D_ROWS[@]}"}; do
+      IFS='|' read -r a b c d e f <<<"$row"
+      [[ "$a" == "$f5n" ]] || continue
+      cl+="${csep}{\"profile\":$(jq_s "$b"),\"entry\":$(jq_s "$c"),\"certificate\":$(jq_s "$d"),\"chain\":$(jq_s "$e"),\"key\":$(jq_s "$f"),\"virtual_servers\":$(json_vs_for "$f5n" "$b")}"; csep=","
+    done
+    sv=""; ssep=""
+    for row in ${D_SROWS[@]+"${D_SROWS[@]}"}; do
+      IFS='|' read -r _ a b c d e <<<"$row"
+      [[ "$a" == "$f5n" ]] || continue
+      sv+="${ssep}{\"profile\":$(jq_s "$b"),\"certificate\":$(jq_s "$c"),\"chain\":$(jq_s "$d"),\"key\":$(jq_s "$e"),\"virtual_servers\":$(json_vs_for "$f5n" "$b")}"; ssep=","
+    done
+    ce=""; csep2=""
+    for row in ${D_CERTS[@]+"${D_CERTS[@]}"}; do
+      IFS='|' read -r a b c d e <<<"$row"
+      [[ "$a" == "$f5n" ]] || continue
+      ce+="${csep2}{\"name\":$(jq_s "$b"),\"sha256\":$(jq_s "$c"),\"expires\":$(jq_s "$d"),\"cn\":$(jq_s "$e")}"; csep2=","
+    done
+    un=""; usep=""
+    for row in ${D_UNUSED[@]+"${D_UNUSED[@]}"}; do
+      IFS='|' read -r a b c d <<<"$row"
+      [[ "$a" == "$f5n" ]] || continue
+      un+="${usep}{\"name\":$(jq_s "$b"),\"cn\":$(jq_s "$c"),\"expires\":$(jq_s "$d")}"; usep=","
+    done
+    out+="${sep}{\"name\":$(jq_s "$f5n"),\"host\":$(jq_s "${CFG[f5:${f5n}|host]:-}"),\"read\":${ok_read},\"version\":$(jq_s "${D_VER[$f5n]:-}"),\"failover\":$(jq_s "${D_FO[$f5n]:-}"),\"device\":$(jq_s "${D_SELF[$f5n]:-}"),\"pair_key\":$(jq_s "${D_PAIR[$f5n]:-}"),\"device_groups\":[${dgs}],\"client_ssl\":[${cl}],\"server_ssl\":[${sv}],\"certificates\":[${ce}],\"unused_certificates\":[${un}]${co:+,${co}}}"
+    sep=","
+  done
+  printf '"bigips":[%s]' "$out"
+}
+
+json_backups() {
+  local row a b c d e out="" sep=""
+  for row in ${LB_ROWS[@]+"${LB_ROWS[@]}"}; do
+    IFS='|' read -r a b c d e <<<"$row"
+    out+="${sep}{\"deployment\":$(jq_s "$a"),\"bigip\":$(jq_s "$b"),\"set\":$(jq_s "$c"),\"files\":$(jq_n "$d"),\"where\":$(jq_s "$e")}"; sep=","
+  done
+  printf '"backups":[%s]' "$out"
+}
+
+json_selection() {
+  printf '{"all":%s,"deployments":%s,"envs":%s,"lineages":%s,"bigips":%s}' \
+    "$( (( SEL_ALL )) && printf true || printf false)" \
+    "$(jq_arr ${SEL_DEPLOY[@]+"${SEL_DEPLOY[@]}"})" "$(jq_arr ${SEL_ENV[@]+"${SEL_ENV[@]}"})" \
+    "$(jq_arr ${SEL_LINEAGE[@]+"${SEL_LINEAGE[@]}"})" "$(jq_arr ${SEL_F5[@]+"${SEL_F5[@]}"})"
+}
+
+json_document() {   # json_document RC STARTED FINISHED  -> the whole document on stdout
+  local rc="$1" data=""
+  printf '{"schema":%s,"tool":%s,"version":%s,"action":%s,"mode":%s,"config":%s,"started":%s,"finished":%s,"duration_seconds":%s,"exit_code":%s,"status":%s' \
+    "$JSON_SCHEMA" "$(jq_s "$PROG")" "$(jq_s "$VERSION")" "$(jq_s "$ACTION")" "$(jq_s "$(json_mode)")" \
+    "$(jq_s "${CONFIG_FILE:-}")" "$(jq_s "$2")" "$(jq_s "$3")" "$(jq_n "$(( $(date +%s) - RUN_START_EPOCH ))")" "$rc" "$(jq_s "$(json_status "$rc")")"
+  if (( ACTION_RAN )); then
+    printf ',"selection":%s' "$(json_selection)"
+    case "$ACTION" in
+      list) data="$(json_list)" ;;
+      validate) data="$(json_validate)" ;;
+      discover) data="$(json_discover)" ;;
+      list-backups) data="$(json_backups)" ;;
+      *) data="\"results\":$(json_results)" ;;
+    esac
+    printf ',%s' "$data"
+  fi
+  printf ',"errors":%s,"warnings":%s}\n' "$(jq_arr ${MSG_ERRORS[@]+"${MSG_ERRORS[@]}"})" "$(jq_arr ${MSG_WARNINGS[@]+"${MSG_WARNINGS[@]}"})"
+}
+
+run_record_write() {   # run_record_write RC STARTED FINISHED
+  local rc="$1" keep dir f tmp
+  keep="$(eff run_records 2>/dev/null)" || return 0
+  [[ "$keep" =~ ^[0-9]+$ ]] && (( 10#$keep > 0 )) || return 0
+  dir="$(eff backup_dir_local)/_runs"
+  mkdir -p -- "$dir" 2>/dev/null || return 0
+  f="${dir}/$(date -u -d "@${RUN_START_EPOCH}" +%Y%m%dT%H%M%SZ)-$$.json"
+  tmp="${f}.tmp"
+  {
+    printf '{"schema":%s,"tool":%s,"version":%s,"mode":%s,"trigger":%s,"user":%s,"config":%s,"started":%s,"finished":%s,"duration_seconds":%s,"selection":%s,"exit_code":%s,"status":%s,"results":%s,"errors":%s,"warnings":%s}\n' \
+      "$JSON_SCHEMA" "$(jq_s "$PROG")" "$(jq_s "$VERSION")" "$(jq_s "$(json_mode)")" "$(jq_s "$RUN_TRIGGER")" "$(jq_s "$(id -un 2>/dev/null)")" \
+      "$(jq_s "${CONFIG_FILE:-}")" "$(jq_s "$2")" "$(jq_s "$3")" "$(jq_n "$(( $(date +%s) - RUN_START_EPOCH ))")" "$(json_selection)" "$rc" "$(jq_s "$(json_status "$rc")")" \
+      "$(json_results)" "$(jq_arr ${MSG_ERRORS[@]+"${MSG_ERRORS[@]}"})" "$(jq_arr ${MSG_WARNINGS[@]+"${MSG_WARNINGS[@]}"})"
+  } >"$tmp" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 0; }
+  mv -f -- "$tmp" "$f" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 0; }
+  # keep the newest $keep records (the names sort by start time)
+  local -a all=()
+  for f in "$dir"/[0-9]*Z-[0-9]*.json; do [[ -f "$f" ]] && all+=("$f"); done
+  if (( ${#all[@]} > 10#$keep )); then
+    local n=$(( ${#all[@]} - 10#$keep )) i
+    for (( i = 0; i < n; i++ )); do rm -f -- "${all[$i]}" 2>/dev/null; done
+  fi
+  return 0
+}
+
+json_finish() {   # json_finish RC   (EXIT trap, in a subshell)
+  local rc="$1" started finished
+  (( JSON || ACTION_RAN )) || return 0
+  started="$(date -u -d "@${RUN_START_EPOCH}" +%Y-%m-%dT%H:%M:%SZ 2>/dev/null)"
+  finished="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  # A run interrupted by a signal ends with 130 even when the body had not set it yet.
+  if [[ -n "${SIGNALLED:-}" ]] && (( rc == 0 || rc == EX_OUTDATED )); then rc=130; fi
+  if (( ACTION_RAN && CFG_LOADED )); then
+    case "$ACTION" in run|rollback|rename-profile) run_record_write "$rc" "$started" "$finished" ;; esac
+  fi
+  if (( JSON && JSON_FD )); then json_document "$rc" "$started" "$finished" >&3; fi
+  return 0
+}
+
 main() {
+  RUN_START_EPOCH="$(date +%s)"
+  # --json: keep the real stdout on fd 3 and send all the usual output to stderr, before anything prints.
+  local a
+  for a in "$@"; do
+    case "$a" in
+      -h|--help|--version) JSON=0; break ;;
+      --json) JSON=1 ;;
+    esac
+  done
+  if (( JSON )); then exec 3>&1 1>&2; JSON_FD=1; fi
+  RUN_TRIGGER="${F5_CERT_PUSH_TRIGGER:-}"
   parse_args "$@"
+  if [[ -z "$RUN_TRIGGER" ]]; then if (( ${#SEL_LINEAGE[@]} > 0 )); then RUN_TRIGGER=lineage; else RUN_TRIGGER=cli; fi; fi
+  RUN_TRIGGER="${RUN_TRIGGER:0:40}"
   check_dependencies
 
   if [[ -z "$CONFIG_FILE" ]]; then
@@ -4443,6 +4713,7 @@ main() {
     echo "${PROG}: ${CFG_ERRORS} problem(s) found in ${CONFIG_FILE}; nothing was done" >&2
     exit "${EX_USAGE}"
   fi
+  CFG_LOADED=1
   LOG_FILE="$(eff log_file)"
   if [[ -n "$LOG_FILE" ]]; then
     if ! { : >>"$LOG_FILE"; } 2>/dev/null; then echo "${PROG}: cannot write the log file ${LOG_FILE}" >&2; exit "${EX_USAGE}"; fi
@@ -4474,6 +4745,7 @@ main() {
   fi
 
   local rc=0
+  ACTION_RAN=1
   case "$ACTION" in
     validate)      action_validate; rc=$? ;;
     list)          action_list; rc=$? ;;

@@ -430,6 +430,46 @@ a record of its own.
 
 `--quiet` prints only warnings, errors and the summary (the log file still gets everything).
 
+### Machine-readable output: `--json`
+
+`--json` is for other programs (a monitoring check, a script, a web front end). The usual text still
+appears, but on **stderr**; **stdout** carries exactly one JSON document, written when the run ends, and the
+exit code is the same as without `--json`. It works with every action. The document is written even when the
+run fails or the command line is wrong (`"status": "usage"`, with the reason in `errors`), except for
+`--help` and `--version`, which print as usual.
+
+```
+f5-cert-push.sh --config /etc/f5-cert-push.conf --all --check --json 2>/dev/null
+```
+
+Every document has `schema` (currently `1`; a new field can appear within a schema number, a renamed or
+removed one gets a new number), `tool`, `version`, `action`, `mode`, `config`, `started`, `finished`,
+`duration_seconds`, `exit_code`, `status` and the lists `errors` and `warnings` (what the run printed, at
+most 100 each). `status` is one of `ok`, `failed`, `usage`, `rolled_back`, `outdated`, `critical`, `locked`,
+`interrupted`, matching exit codes 0, 1, 2, 3, 4, 5, 6 and 130. When the configuration loaded there is also
+`selection` (what was asked for) and the action's own data:
+
+| Action | Extra fields |
+|---|---|
+| `--list` | `deployments`: name, enabled, env, certificate, prefix, `bigips` (name, host, port, user, partition), profiles, server_profiles, verify, verify_from |
+| `--validate` | `certificates`: name, `status` (`ok`, `fail` or `not_checked`) and, for `ok`: subject, san, not_after, days_left, algorithm, sha256 |
+| deploy, `--check`, `--dry-run`, `--rollback` | `results`: one per deployment and BIG-IP: `job`, `deployment`, `bigip`, `result` (`UPDATED`, `UPTODATE`, `OUTDATED`, `ROLLED_BACK`, `FAILED`, ...), `exit_code`, `message`, `backup_set` (the set that run made or restored, or empty) |
+| `--discover` | `bigips`: name, host, `read` (false if it could not be read), version, failover, device, `device_groups`, `client_ssl` and `server_ssl` profiles (with their certificate, chain, key and `virtual_servers`), `certificates`, `unused_certificates` |
+| `--list-backups` | `backups`: deployment, bigip, `set`, `files`, `where` (`remote` or `local`) |
+
+Strings hold printable ASCII only; anything else is dropped, as in the text output.
+
+### The run record
+
+Every deploy, `--check`, `--dry-run`, `--rollback` and `--rename-profile` also leaves a small JSON file in
+`<backup_dir_local>/_runs/` (mode 0600, named `<UTC start time>-<pid>.json`), with or without `--json`. It has
+the same fields as the `--json` document without the action data, plus `trigger` and `user`. `trigger` is the
+value of the environment variable `F5_CERT_PUSH_TRIGGER` if it is set (the certbot hook can set
+`F5_CERT_PUSH_TRIGGER=certbot`), otherwise `lineage` when `--lineage` was used, otherwise `cli`. This is how a
+failed renewal from cron or certbot can be found afterwards: `ls -t /var/backups/f5-cert-push/_runs | head`.
+The newest `run_records` (default 500, `0` turns them off) are kept. Writing a record never changes the exit
+code; if the directory cannot be written, no record is made.
+
 ---
 
 ## 8. Troubleshooting

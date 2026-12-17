@@ -556,6 +556,60 @@ characters before it is printed or logged, and when a message spans several line
 own error text), every line after the first is indented and marked <code>|</code>, so it can never be mistaken for
 a record of its own.</p>
 <p><code>--quiet</code> prints only warnings, errors and the summary (the log file still gets everything).</p>
+<h3 id="machine-readable-output---json">Machine-readable output: <code>--json</code></h3>
+<p><code>--json</code> is for other programs (a monitoring check, a script, a web front end). The usual text still
+appears, but on <strong>stderr</strong>; <strong>stdout</strong> carries exactly one JSON document, written when the run ends, and the
+exit code is the same as without <code>--json</code>. It works with every action. The document is written even when the
+run fails or the command line is wrong (<code>"status": "usage"</code>, with the reason in <code>errors</code>), except for
+<code>--help</code> and <code>--version</code>, which print as usual.</p>
+<pre><code>f5-cert-push.sh --config /etc/f5-cert-push.conf --all --check --json 2&gt;/dev/null
+</code></pre>
+<p>Every document has <code>schema</code> (currently <code>1</code>; a new field can appear within a schema number, a renamed or
+removed one gets a new number), <code>tool</code>, <code>version</code>, <code>action</code>, <code>mode</code>, <code>config</code>, <code>started</code>, <code>finished</code>,
+<code>duration_seconds</code>, <code>exit_code</code>, <code>status</code> and the lists <code>errors</code> and <code>warnings</code> (what the run printed, at
+most 100 each). <code>status</code> is one of <code>ok</code>, <code>failed</code>, <code>usage</code>, <code>rolled_back</code>, <code>outdated</code>, <code>critical</code>, <code>locked</code>,
+<code>interrupted</code>, matching exit codes 0, 1, 2, 3, 4, 5, 6 and 130. When the configuration loaded there is also
+<code>selection</code> (what was asked for) and the action's own data:</p>
+<table>
+<thead>
+<tr>
+<th>Action</th>
+<th>Extra fields</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>--list</code></td>
+<td><code>deployments</code>: name, enabled, env, certificate, prefix, <code>bigips</code> (name, host, port, user, partition), profiles, server_profiles, verify, verify_from</td>
+</tr>
+<tr>
+<td><code>--validate</code></td>
+<td><code>certificates</code>: name, <code>status</code> (<code>ok</code>, <code>fail</code> or <code>not_checked</code>) and, for <code>ok</code>: subject, san, not_after, days_left, algorithm, sha256</td>
+</tr>
+<tr>
+<td>deploy, <code>--check</code>, <code>--dry-run</code>, <code>--rollback</code></td>
+<td><code>results</code>: one per deployment and BIG-IP: <code>job</code>, <code>deployment</code>, <code>bigip</code>, <code>result</code> (<code>UPDATED</code>, <code>UPTODATE</code>, <code>OUTDATED</code>, <code>ROLLED_BACK</code>, <code>FAILED</code>, ...), <code>exit_code</code>, <code>message</code>, <code>backup_set</code> (the set that run made or restored, or empty)</td>
+</tr>
+<tr>
+<td><code>--discover</code></td>
+<td><code>bigips</code>: name, host, <code>read</code> (false if it could not be read), version, failover, device, <code>device_groups</code>, <code>client_ssl</code> and <code>server_ssl</code> profiles (with their certificate, chain, key and <code>virtual_servers</code>), <code>certificates</code>, <code>unused_certificates</code></td>
+</tr>
+<tr>
+<td><code>--list-backups</code></td>
+<td><code>backups</code>: deployment, bigip, <code>set</code>, <code>files</code>, <code>where</code> (<code>remote</code> or <code>local</code>)</td>
+</tr>
+</tbody>
+</table>
+<p>Strings hold printable ASCII only; anything else is dropped, as in the text output.</p>
+<h3 id="the-run-record">The run record</h3>
+<p>Every deploy, <code>--check</code>, <code>--dry-run</code>, <code>--rollback</code> and <code>--rename-profile</code> also leaves a small JSON file in
+<code>&lt;backup_dir_local&gt;/_runs/</code> (mode 0600, named <code>&lt;UTC start time&gt;-&lt;pid&gt;.json</code>), with or without <code>--json</code>. It has
+the same fields as the <code>--json</code> document without the action data, plus <code>trigger</code> and <code>user</code>. <code>trigger</code> is the
+value of the environment variable <code>F5_CERT_PUSH_TRIGGER</code> if it is set (the certbot hook can set
+<code>F5_CERT_PUSH_TRIGGER=certbot</code>), otherwise <code>lineage</code> when <code>--lineage</code> was used, otherwise <code>cli</code>. This is how a
+failed renewal from cron or certbot can be found afterwards: <code>ls -t /var/backups/f5-cert-push/_runs | head</code>.
+The newest <code>run_records</code> (default 500, <code>0</code> turns them off) are kept. Writing a record never changes the exit
+code; if the directory cannot be written, no record is made.</p>
 <hr />
 <h2 id="8-troubleshooting">8. Troubleshooting</h2>
 <table>

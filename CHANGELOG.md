@@ -2,6 +2,15 @@
 
 ## Unreleased (main)
 
+- New: **`--json`**. Stdout carries one JSON document (schema 1) when the run ends, for every action and also
+  when the run fails or the command line is wrong; the usual text goes to stderr and the exit codes are
+  unchanged. See [Operations, 7](docs/OPERATIONS.md#7-logs-and-output).
+- New: **run records**. Every deploy, `--check`, `--dry-run`, `--rollback` and `--rename-profile` leaves a
+  small JSON file (mode 0600) in `<backup_dir_local>/_runs/` saying what was asked, what happened and the exit
+  code, so failures from cron or certbot can be found afterwards. `F5_CERT_PUSH_TRIGGER` names the trigger;
+  new setting `run_records` (default 500, `0` = off). Both are groundwork for a web front end; the text output is
+  unchanged.
+
 - Docs: new `docs/SCRIPTS.md`, the starting point: every script (`f5-cert-push.sh`, `f5-cert-sort.sh`,
   `f5-cert-install.sh`, the lab scripts, the test suites and the documentation tools), what it is for, when to
   use it and when not, who runs it, and the step-by-step order for the four ways of working (lab, by hand,

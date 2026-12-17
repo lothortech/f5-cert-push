@@ -304,6 +304,42 @@ own connections) and pins nothing outside its temporary directory.</p>
 <td><strong>s27</strong> discovery of server-ssl (2.4.0)</td>
 <td><code>--discover</code> lists a server-ssl profile that has a certificate, counts those without; the draft puts it in the same deployment as the client-ssl profile on the same certificate, leaves out the one without a certificate, says to rename the draft, and is a valid configuration</td>
 </tr>
+<tr>
+<td><strong>s28</strong> <code>--json</code> and run records (2.5.0)</td>
+<td>needs <code>python3</code> to read the JSON. <code>--discover --json</code>, <code>--check --json</code> (current: exit 0, <code>UPTODATE</code>; outdated: exit 4, <code>OUTDATED</code>), <code>--deploy --json</code> (the result names the backup set), <code>--list-backups --json</code> (that set is listed on the BIG-IP and locally), an unknown deployment (exit 2, still one valid document); stdout is only the JSON, the text is on stderr; read-only actions leave no run record, each <code>--check</code> leaves one (mode 0600, with trigger, mode and result), and <code>F5_CERT_PUSH_TRIGGER</code> sets the trigger</td>
+</tr>
+</tbody>
+</table>
+<h2 id="results-for-the-unreleased---json--run-record-change-m1">Results for the unreleased <code>--json</code> / run-record change (M1)</h2>
+<table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Where</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f5.sh</code> (BIG-IP suite), every scenario s1-s28 and p1-p10</td>
+<td>webserver-101, as root, against the lab pair (f5a active, f5b standby, BIG-IP 17.1.3.4 VE)</td>
+<td>508 passed, 0 failed, 0 skipped; no cleanup warnings</td>
+</tr>
+<tr>
+<td><code>offline.sh</code>, <code>regress.sh</code>, <code>sort.sh</code></td>
+<td>webserver-101</td>
+<td>266 passed; 86 passed, 1 skipped; 73 passed</td>
+</tr>
+<tr>
+<td><code>sim.sh single</code>, <code>sim.sh pair</code></td>
+<td>webserver-101</td>
+<td>361 passed; 499 passed</td>
+</tr>
+<tr>
+<td><code>shellcheck -S warning</code></td>
+<td>webserver-101</td>
+<td><code>f5-cert-push.sh</code>: the same 6 warnings as before, none new</td>
+</tr>
 </tbody>
 </table>
 <h2 id="results-for-241">Results for 2.4.1</h2>

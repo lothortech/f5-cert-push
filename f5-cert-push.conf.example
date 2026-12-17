@@ -36,6 +36,11 @@
 # profile still uses is never deleted (the BIG-IP refuses). 0 = never prune.
 keep = 4
 
+# How many run records to keep in <backup_dir_local>/_runs/ (one small JSON file
+# per deploy, --check, --dry-run, --rollback or --rename-profile: what was asked,
+# what happened, the exit code). 0 = do not write them.
+run_records = 500
+
 # Where backups are written. Each run is copied to BOTH places:
 #   - on the BIG-IP:  <backup_dir_remote>/<object_prefix>/<timestamp>/
 #   - on this host:   <backup_dir_local>/<f5 name>/<object_prefix>/<timestamp>/

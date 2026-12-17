@@ -152,7 +152,8 @@ You must say what to act on; there is no "run everything" by accident.
 | `--rollback --set TS` | restore the state captured just before run `TS` |
 
 Other options: `--force` (redeploy even if current), `--fail-fast` (stop at the first failure),
-`--quiet`, `--config FILE`, `--version`, `--help`.
+`--quiet`, `--json` (machine-readable result, see [Operations, 7](docs/OPERATIONS.md#7-logs-and-output)),
+`--config FILE`, `--version`, `--help`.
 
 ## Exit codes
 

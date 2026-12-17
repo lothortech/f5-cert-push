@@ -1683,5 +1683,51 @@ i12_rename_cli() {
 }
 check "2.4.0: --rename-profile refuses a missing or second --f5, no --to, a bad name, another partition, the same name" i12_rename_cli
 
+#######################################################################
+echo "== 2.5.0: --json and the run record"
+#######################################################################
+j1_escape() {
+  command -v python3 >/dev/null 2>&1 || { echo "no python3"; return 0; }
+  load_push
+  local s out
+  s=$'quote " back \\ tab\t nl\n cr\r bell\a nul-ish \001 caf\303\251 end'
+  out="$(jq_s "$s")"
+  # valid JSON, a string, printable ASCII only, the special characters kept
+  python3 -c 'import json,sys; v=json.loads(sys.argv[1]); assert isinstance(v,str); assert all(32<=ord(c)<127 or c in "\t\n" for c in v), repr(v); assert "\"" in v and "\\" in v and "\t" in v and "\n" in v, repr(v)' "$out" || { echo "$out"; return 1; }
+  [[ "$(jq_s '')" == '""' ]] || return 1
+  [[ "$(jq_n 12)" == 12 && "$(jq_n x)" == null && "$(jq_n '')" == null && "$(jq_n -3)" == -3 ]] || return 1
+  [[ "$(jq_arr)" == '[]' && "$(jq_arr a 'b"c')" == '["a","b\"c"]' ]] || return 1
+}
+check "2.5.0: JSON strings are valid, printable ASCII, and escape quotes, backslashes, tabs and newlines" j1_escape
+
+j2_record() {
+  command -v python3 >/dev/null 2>&1 || { echo "no python3"; return 0; }
+  load_push
+  local d="${TMP}/j2"; mkdir -p "$d"
+  printf '[defaults]\nbackup_dir_local = %s/b\nrun_records = 3\n[f5:a]\nhost = 192.0.2.1\n' "$d" > "$d/c.conf"; chmod 600 "$d/c.conf"
+  CONFIG_FILE="$d/c.conf"; parse_config "$CONFIG_FILE"; validate_config
+  ACTION=run; CHECK_ONLY=1; ACTION_RAN=1; CFG_LOADED=1; RUN_TRIGGER=certbot
+  RES_JOB=("web@a" 'odd"name@a'); RES_RESULT=(UPTODATE FAILED); RES_RC=(0 1); RES_MSG=("" $'two\nlines'); RES_SET=("" "20260101-000000")
+  MSG_ERRORS=('boom "x"'); MSG_WARNINGS=()
+  local i f
+  for i in 1 2 3 4 5; do
+    RUN_START_EPOCH=$(( $(date +%s) - 100 + i ))
+    run_record_write 1 2026-01-01T00:00:00Z 2026-01-01T00:00:01Z
+  done
+  local n; n="$(ls "$d/b/_runs" | wc -l | tr -d ' ')"
+  [[ "$n" == 3 ]] || { echo "kept $n records, want 3"; return 1; }
+  f="$(ls "$d/b/_runs/"*.json | tail -1)"
+  [[ "$(stat -c %a "$f")" == 600 ]] || { echo "mode $(stat -c %a "$f")"; return 1; }
+  for f in "$d/b/_runs/"*; do [[ "$f" == *.json ]] || { echo "temp files left"; return 1; }; done
+  python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["trigger"]=="certbot" and d["mode"]=="check" and d["status"]=="failed" and d["exit_code"]==1, d; assert len(d["results"])==2 and d["results"][1]["backup_set"]=="20260101-000000" and d["results"][1]["message"]=="two\nlines", d; assert d["errors"]==["boom \"x\""], d' "$f" || return 1
+  # run_records = 0 turns it off
+  rm -rf "$d/b"
+  printf '[defaults]\nbackup_dir_local = %s/b\nrun_records = 0\n[f5:a]\nhost = 192.0.2.1\n' "$d" > "$d/c0.conf"; chmod 600 "$d/c0.conf"
+  CFG=(); CONFIG_FILE="$d/c0.conf"; parse_config "$CONFIG_FILE"; validate_config
+  run_record_write 0 a b
+  [[ ! -e "$d/b/_runs" ]]
+}
+check "2.5.0: run records are private, atomic, valid JSON, pruned to run_records, and run_records = 0 disables them" j2_record
+
 echo
 t_summary
