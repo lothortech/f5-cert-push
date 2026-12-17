@@ -1,0 +1,8 @@
+{{define "content"}}
+<h1>Configuration saved</h1>
+{{if .Data.Bad}}<p class="msg bad">The tool rejects the file as saved. Restore the previous version now: <a href="/config/backups">backups</a>.</p>{{else}}<p class="msg">Saved, and checked again with the tool.</p>{{end}}
+<p>{{if .Data.Rotated}}The version before this one is kept as <code>.bak.1</code>.{{else}}This save is part of the same editing session, so the earlier backup was left as it is.{{end}}</p>
+{{if .Data.Errors}}<ul class="msgs bad">{{range .Data.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Data.Warned}}<ul class="msgs warn">{{range .Data.Warned}}<li>{{.}}</li>{{end}}</ul>{{end}}
+<p><a href="/config">Back to the configuration</a></p>
+{{end}}

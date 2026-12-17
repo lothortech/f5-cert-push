@@ -17,7 +17,8 @@
     {{if rolecan .Role}}<a href="/deploy">Deploy</a>
     <a href="/certs">Certificates</a>
     <a href="/backups">Backups</a>
-    <a href="/rename">Rename</a>{{end}}
+    <a href="/rename">Rename</a>
+    <a href="/config">Configuration</a>{{end}}
   </nav>
   <form method="post" action="/logout" class="who">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

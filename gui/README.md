@@ -3,9 +3,9 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: milestone M3 of 8.** Working now: accounts and sign-in, the dashboard, a read-only check of every
+**Status: milestone M4 of 8.** Working now: accounts and sign-in, the dashboard, a read-only check of every
 deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run), backups and rollback,
-and renaming a profile. Not yet: the configuration editor, the SSH key wizard, remote access (HTTPS and an
+renaming a profile, and editing the configuration. Not yet: the SSH key wizard, remote access (HTTPS and an
 address allow-list), user management in the browser, and notifications. Until remote access exists the server only listens on a loopback address.
 
 ## Build and test (needs Go 1.27)
@@ -57,3 +57,31 @@ common password. Five wrong passwords lock an account for 15 minutes.
   and only when its files are `cert.pem`, `privkey.pem` (and `chain.pem`) in one folder; never to a place the
   browser names. Files replaced are kept in `previous/` in the data folder. Keys never appear in a page or log.
 - The audit log (`audit.log` in the data folder) records sign-ins, refusals and runs.
+
+## Editing the configuration
+
+`Configuration` (manager and admins edit; `user` can read it) shows every section as a form with the tool's own
+help beside each setting, plus an "edit as text" view. The file stays the single source of truth in the tool's own
+format, and the editor changes only the lines you edit: comments, blank lines, order, spacing and settings it does
+not know come back exactly as they were.
+
+Every save goes through the same steps:
+
+1. the proposed file is written to a private temporary file and checked with the tool's own `--validate`
+   (so the editor and the tool can never disagree); a file the tool rejects is never saved, and the text is offered
+   back for fixing. Problems that are only about certificate files that are not there yet do not stop a save;
+2. you see a diff of exactly what changes, and confirm (a one-use plan, like the other changes);
+3. the backups rotate, and the new file replaces the old one by a rename (never half written) with its mode and,
+   where the service may, its owner;
+4. the saved file is checked again.
+
+Two earlier versions are kept as `f5-cert-push.conf.bak.1` and `.bak.2`, next to the file. Saves by the same person
+within 10 minutes of their previous save are one **editing session**: they do not rotate, so `.bak.1` stays the
+version from before you started. A save that changes nothing makes no backup. The page remembers the file's checksum
+and refuses to save over a file that changed meanwhile. **Backups** shows each version with a diff against the
+current file and a restore button, which goes through the same review and confirm.
+
+"Draft from a BIG-IP" runs `--discover --write-config` into `DATA/drafts/` and opens the draft in the text editor;
+it is only ever a proposal, never written over the live file without the review. The service account needs write
+access to the configuration's *folder* (the new file is renamed into place); the GUI says so if it does not have it.
+

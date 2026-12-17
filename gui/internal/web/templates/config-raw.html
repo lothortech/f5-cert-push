@@ -1,0 +1,10 @@
+{{define "content"}}
+<h1>Edit the configuration as text</h1>
+{{with .Data.Note}}<p class="msg warn">{{.}}</p>{{end}}
+<form method="post" action="/config/propose">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sum" value="{{.Data.Sum}}">
+  <input type="hidden" name="mode" value="raw"><input type="hidden" name="note" value="{{.Data.Note}}">
+  <textarea name="text" rows="34" cols="110" spellcheck="false" wrap="off" class="mono">{{.Data.Text}}</textarea>
+  <p><button type="submit">Review the change</button> <a href="/config">Back to the form</a></p>
+</form>
+{{end}}

@@ -55,9 +55,12 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 	s := &Server{Users: u, Runner: r, DataDir: dataDir, Hosts: hosts, Secure: secure,
 		sessions: newSessionStore(), jobs: newJobStore(), plans: newPlanStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
 	funcs := template.FuncMap{
-		"join":    strings.Join,
-		"stamp":   func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
-		"rolecan": func(r users.Role) bool { return r.CanRun() },
+		"join":     strings.Join,
+		"stamp":    func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
+		"rolecan":  func(r users.Role) bool { return r.CanRun() },
+		"base":     filepath.Base,
+		"list":     func(n int) []int { return make([]int, n) },
+		"roleedit": func(r users.Role) bool { return r.CanEditConfig() },
 		"intval": func(p *int) string {
 			if p == nil {
 				return ""
@@ -105,6 +108,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /rollback", s.signedIn(s.needRun(s.postRollback)))
 	mux.HandleFunc("GET /certs", s.signedIn(s.needRun(s.getCerts)))
 	mux.HandleFunc("POST /certs", s.signedIn(s.needRun(s.postCerts)))
+	mux.HandleFunc("GET /config", s.signedIn(s.needRun(s.getConfig)))
+	mux.HandleFunc("GET /config/raw", s.signedIn(s.needEdit(s.getConfigRaw)))
+	mux.HandleFunc("POST /config/propose", s.signedIn(s.needEdit(s.postConfigPropose)))
+	mux.HandleFunc("POST /config/draft", s.signedIn(s.needEdit(s.postConfigDraft)))
+	mux.HandleFunc("GET /config/backups", s.signedIn(s.needEdit(s.getConfigBackups)))
+	mux.HandleFunc("POST /config/restore", s.signedIn(s.needEdit(s.postConfigRestore)))
 	mux.HandleFunc("POST /confirm", s.signedIn(s.needRun(s.postConfirm)))
 	return s.guard(mux)
 }
@@ -140,6 +149,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 			limit := int64(64 << 10)
 			if r.URL.Path == "/certs" {
 				limit = maxUploadBody
+			} else if strings.HasPrefix(r.URL.Path, "/config") {
+				limit = maxConfigBody
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
@@ -228,6 +239,18 @@ func (s *Server) needRun(h ctxHandler) ctxHandler {
 	}
 }
 
+// needEdit is needRun for the pages that change the configuration file: manager and admins only.
+func (s *Server) needEdit(h ctxHandler) ctxHandler {
+	return func(w http.ResponseWriter, r *http.Request, ss *session) {
+		if !ss.Role.CanEditConfig() {
+			s.audit.log("denied", ss.User, clientAddr(r), r.Method+" "+r.URL.Path)
+			http.Error(w, "only the manager and admins can edit the configuration", http.StatusForbidden)
+			return
+		}
+		h(w, r, ss)
+	}
+}
+
 type page struct {
 	Title string
 	User  string
@@ -255,4 +278,7 @@ func (s *Server) pageFor(ss *session, title string, data any) page {
 }
 
 // maxUploadBody caps a certificate upload: 10 files of 1 MiB, plus the form's own overhead.
+// maxConfigBody caps a configuration submitted for review: far more than any real file.
+const maxConfigBody = 512 << 10
+
 const maxUploadBody = 10<<20 + 256<<10

@@ -26,9 +26,16 @@ var (
 )
 
 // ValidName reports whether s is acceptable as a BIG-IP, deployment or certificate name.
+var pathRx = regexp.MustCompile(`^/[A-Za-z0-9._/+@=,:~-]{1,300}$`)
+
 func ValidName(s string) bool { return nameRx.MatchString(s) }
 
 // ValidSet reports whether s is a backup set id (a UTC time stamp).
+// ValidPath is a plain absolute path of the characters the tool itself accepts.
+func ValidPath(s string) bool {
+	return pathRx.MatchString(s) && !strings.Contains(s, "..") && !strings.Contains(s, "//") && !strings.Contains(s, "/-")
+}
+
 func ValidSet(s string) bool { return setRx.MatchString(s) }
 
 // ValidProfile reports whether s is a profile name: NAME or /Partition/NAME.
@@ -120,6 +127,13 @@ var actions = map[string]spec{
 		}
 		return []string{"--rollback", "--deploy", p["dep"], "--f5", p["bigip"], "--set", p["set"]}, nil
 	}},
+	// a draft configuration written from what is on the BIG-IP, to a new file: never the live one
+	"draft": {kind: slow, build: func(p Params) ([]string, error) {
+		if err := want(p, map[string]func(string) bool{"bigip": ValidName, "path": ValidPath}); err != nil {
+			return nil, err
+		}
+		return []string{"--discover", "--f5", p["bigip"], "--write-config", p["path"]}, nil
+	}},
 	"rename-dry": renameSpec(slow, true),
 	"rename":     renameSpec(change, false),
 }
@@ -208,6 +222,18 @@ func (r *Runner) Precheck(action string, p Params) error {
 // example); an error is returned only when the tool could not be run at all or the request was refused.
 // What the tool prints as text (stderr) is also copied to live as it arrives, if live is not nil.
 func (r *Runner) Run(ctx context.Context, action string, p Params, live io.Writer) (*Result, error) {
+	return r.run(ctx, r.Config, action, p, live)
+}
+
+// ValidateFile runs the tool's --validate on a proposed configuration file (nothing is changed anywhere).
+func (r *Runner) ValidateFile(ctx context.Context, path string) (*Result, error) {
+	if !ValidPath(path) {
+		return nil, ErrBadParam
+	}
+	return r.run(ctx, path, "validate", nil, nil)
+}
+
+func (r *Runner) run(ctx context.Context, cfg, action string, p Params, live io.Writer) (*Result, error) {
 	sp, ok := actions[action]
 	if !ok {
 		return nil, ErrBadAction
@@ -221,7 +247,7 @@ func (r *Runner) Run(ctx context.Context, action string, p Params, live io.Write
 		return nil, err
 	}
 	defer unlock()
-	args := append([]string{"--config", r.Config}, rest...)
+	args := append([]string{"--config", cfg}, rest...)
 	args = append(args, "--json")
 	timeout := r.Timeout
 	if timeout <= 0 {

@@ -30,6 +30,9 @@ func (r Role) Valid() bool { return r == Manager || r == Admin || r == User || r
 // CanRun reports whether the role may start actions that contact a BIG-IP.
 func (r Role) CanRun() bool { return r == Manager || r == Admin || r == User }
 
+// CanEditConfig reports whether the role may change the tool's configuration file.
+func (r Role) CanEditConfig() bool { return r == Manager || r == Admin }
+
 // CanManageUsers reports whether the role may add and remove accounts.
 func (r Role) CanManageUsers() bool { return r == Manager || r == Admin }
 

@@ -22,6 +22,11 @@ type plan struct {
 	Ready   bool // a dry run finished clean (plans without a dry run are ready at once)
 	Used    bool
 
+	// configuration saves: the whole proposed file, and the checksum of the file it was made from
+	Text string
+	Sum  string
+	Note string // for a restore: which backup
+
 	// uploads
 	Name  string
 	Dest  string

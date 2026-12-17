@@ -135,6 +135,10 @@ hashing, roles, lockout), the runner (fixed arguments, name rules, one slow acti
 caps) and the web layer (sign-in, sessions, CSRF, Host and Origin checks, roles, jobs, escaping). <code>bash
 gui/tests/e2e.sh BINARY TOOL CONFIG [BIGIP]</code> runs the real server against the real tool with <code>curl</code>; given a
 BIG-IP name it also runs a read-only discovery on it.</p>
+<p>The configuration editor is covered by <code>gui/internal/conf</code> (round trip is byte-exact, edits, diff) and the web tests
+(validation by a fake <code>--validate</code>, diff before save, one-use plans, the backups and the 10-minute session rule,
+restore, stale pages, unwritable folder); <code>e2e.sh</code> also saves a change and refuses a bad one through the real tool's
+<code>--validate</code>, on a copy of the configuration.</p>
 <p><code>bash gui/tests/e2e-live.sh BINARY TOOL SORT</code> is the live test of the change pages: it uploads two throwaway
 certificates, deploys each through the dry run, confirm and run steps, and rolls back, on a real BIG-IP, using only
 objects named <code>zzz-gui-*</code> (removed afterwards; give <code>F5_TEST_PEER_HOST</code> for a pair so it ends In Sync). It needs

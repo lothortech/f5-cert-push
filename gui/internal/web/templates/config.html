@@ -1,0 +1,58 @@
+{{define "content"}}
+<h1>Configuration</h1>
+<p><code>{{.Data.Path}}</code>{{if .Data.Edit}} - <a href="/config/raw">edit as text</a>{{if .Data.Baks}} - <a href="/config/backups">backups ({{.Data.Baks}})</a>{{end}}{{end}}</p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{if .Data.Edit}}
+<p>Change a value and press <strong>Review the change</strong>. Nothing is saved yet: the tool checks the new file first, you see exactly what changes, and only then do you confirm. Your comments, spacing and order are kept. Tick <em>remove</em> to delete a setting.</p>
+<form method="post" action="/config/propose">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sum" value="{{.Data.Sum}}">
+  {{range .Data.Sections}}
+  <section class="card">
+    <h2>[{{.Name}}] {{if ne .Name "defaults"}}<label class="inline"><input type="checkbox" name="rm.{{.Name}}"> remove this section</label>{{end}}</h2>
+    <table>
+      <tbody>
+      {{range .Settings}}
+      <tr><td><code>{{.Key}}</code></td>
+        <td><input name="set.{{.Line}}.{{.Key}}" value="{{.Value}}" maxlength="400" size="48"></td>
+        <td><label class="inline"><input type="checkbox" name="del.{{.Line}}.{{.Key}}"> remove</label></td>
+        <td><small>{{.Help}}</small></td></tr>
+      {{else}}<tr><td><small>No settings.</small></td></tr>
+      {{end}}
+      </tbody>
+    </table>
+  </section>
+  {{end}}
+  <section class="card">
+    <h2>Add settings</h2>
+    <p><small>Pick the section, then the setting's name and value. See the reference for the names each section takes.</small></p>
+    {{range $i := (list 3)}}
+    <p><select name="add_sect"><option value="">(section)</option>{{range $.Data.Sections}}<option>{{.Name}}</option>{{end}}</select>
+      <input name="add_key" placeholder="setting" maxlength="64" size="22"> = <input name="add_val" placeholder="value" maxlength="400" size="36"></p>
+    {{end}}
+  </section>
+  <section class="card">
+    <h2>Add a section</h2>
+    <p><select name="new_kind"><option value="">(none)</option><option>f5</option><option>cert</option><option>deploy</option></select>
+      : <input name="new_name" placeholder="name" maxlength="64" size="22"> <small>It is added empty at the end; add its settings above in the same step, naming the new section there.</small></p>
+  </section>
+  <button type="submit">Review the change</button>
+</form>
+<form method="post" action="/config/draft" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Draft from a BIG-IP</h2>
+  <p><small>Reads a BIG-IP and writes a draft with suggested sections. The draft is a separate file; it never replaces the live configuration without your review.</small></p>
+  <label>BIG-IP <select name="bigip">{{range .Data.Bigips}}<option>{{.}}</option>{{end}}</select></label>
+  <button type="submit">Make a draft</button>
+</form>
+{{else}}
+{{range .Data.Sections}}
+<section class="card">
+  <h2>[{{.Name}}]</h2>
+  <table><tbody>
+  {{range .Settings}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td><td><small>{{.Help}}</small></td></tr>{{end}}
+  </tbody></table>
+</section>
+{{end}}
+<p><small>Only the manager and admins can edit the configuration.</small></p>
+{{end}}
+{{end}}

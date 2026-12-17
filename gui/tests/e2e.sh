@@ -17,6 +17,8 @@ bad()  { FAIL=$((FAIL + 1)); echo "FAIL  $1"; [[ -n "${2:-}" ]] && echo "      $
 has()  { if grep -q -- "$2" <<<"$1"; then ok "$3"; else bad "$3" "missing: $2"; fi; }
 lacks(){ if grep -q -- "$2" <<<"$1"; then bad "$3" "unexpected: $2"; else ok "$3"; fi; }
 U="http://127.0.0.1:${PORT}"
+# the configuration editor changes its file: work on a copy, never the real one
+cp "$CONF" "$T/work.conf" && chmod 600 "$T/work.conf" && CONF="$T/work.conf"
 
 # the console: init refuses weak passwords, then makes the manager
 printf 'boss\nshort\n' | "$GUI" init --data "$DATA" 2>/dev/null && bad "init accepted a short password" || ok "init refuses a weak password"
@@ -62,6 +64,32 @@ if [[ -n "$BIGIP" ]]; then
   lacks "$JOB" 'could not be read' "the BIG-IP was read"
 fi
 [[ "$(code -b "$JAR" -d "csrf=$CSRF&bigip=--all" "$U/discover")" == 400 ]] && ok "an option-like BIG-IP name is refused" || bad "bad name"
+
+# the configuration editor, with the tool's own --validate as the judge
+CPAGE="$(curl -s -b "$JAR" "$U/config")"
+has "$CPAGE" 'name="sum" value=' "the configuration page loads with a checksum"
+CSUM="$(grep -o 'name="sum" value="[0-9a-f]*"' <<<"$CPAGE" | head -1 | sed 's/.*value="//;s/"//')"
+ORIG="$(cat "$CONF")"
+BADCODE="$(curl -s -o "$T/bad.html" -w '%{http_code}' -b "$JAR" --data-urlencode "csrf=$CSRF" -d "sum=$CSUM&mode=raw" --data-urlencode "text=${ORIG}
+[deploy:zzzbad]
+nonsense = 1
+" "$U/config/propose")"
+[[ "$BADCODE" == 422 ]] && ok "a configuration the tool rejects is refused (422)" || bad "bad config code $BADCODE"
+has "$(cat "$T/bad.html")" 'nonsense' "the tool's own message names the bad setting"
+[[ "$(cat "$CONF")" == "$ORIG" ]] && ok "a refused file leaves the configuration alone" || bad "refused file changed the config"
+GOOD="$(curl -s -b "$JAR" --data-urlencode "csrf=$CSRF" -d "sum=$CSUM&mode=raw" --data-urlencode "text=${ORIG}
+# edited by the e2e test
+" "$U/config/propose")"
+has "$GOOD" 'edited by the e2e test' "a good change shows its diff"
+EPLAN="$(grep -o 'name="plan" value="[^"]*"' <<<"$GOOD" | head -1 | sed 's/.*value="//;s/"//')"
+[[ -n "$EPLAN" ]] && ok "a good change offers a confirm" || bad "no plan for a good change"
+[[ "$(cat "$CONF")" == "$ORIG" ]] && ok "nothing is saved before the confirm" || bad "saved early"
+has "$(curl -s -b "$JAR" -d "csrf=$CSRF&plan=$EPLAN" "$U/confirm")" 'Configuration saved' "the confirm saves"
+grep -q 'edited by the e2e test' "$CONF" && ok "the file has the change" || bad "change missing"
+[[ "$(cat "$CONF.bak.1")" == "$ORIG" ]] && ok ".bak.1 is the version before the change" || bad "bak.1"
+[[ "$(stat -c %a "$CONF")" == 600 ]] && ok "the saved file is still mode 600" || bad "mode"
+STALE="$(code -b "$JAR" -d "csrf=$CSRF&sum=$CSUM&mode=raw" --data-urlencode "text=x" "$U/config/propose")"
+[[ "$STALE" == 409 ]] && ok "a stale page cannot save over the changed file" || bad "stale code $STALE"
 
 # a viewer signs in but cannot start anything
 VJ="$T/vjar"

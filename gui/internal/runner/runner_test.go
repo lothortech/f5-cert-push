@@ -201,3 +201,28 @@ func TestSortRefusals(t *testing.T) {
 		t.Errorf("a good call: %v %d", err, rc)
 	}
 }
+
+func TestDraftAndValidateFile(t *testing.T) {
+	r := &Runner{Script: "/bin/true", Config: "/etc/x.conf"}
+	for _, p := range []Params{
+		{"bigip": "a", "path": "/var/lib/x/drafts/draft-1.conf"},
+	} {
+		if err := r.Precheck("draft", p); err != nil {
+			t.Errorf("%v: %v", p, err)
+		}
+	}
+	for _, p := range []Params{
+		{"bigip": "a", "path": "relative.conf"}, {"bigip": "a", "path": "/x/../etc/passwd"}, {"bigip": "a", "path": "/x//y"},
+		{"bigip": "a", "path": "/x/-rf"}, {"bigip": "a", "path": "/x/a b"}, {"bigip": "--all", "path": "/x/a"}, {"bigip": "a"}, {"path": "/x/a"},
+		{"bigip": "a", "path": "/x/a;rm"}, {"bigip": "a", "path": "/x/a", "extra": "1"},
+	} {
+		if r.Precheck("draft", p) == nil {
+			t.Errorf("accepted %v", p)
+		}
+	}
+	for _, bad := range []string{"", "x.conf", "/a/../b", "/a b", "/a/-x"} {
+		if _, err := r.ValidateFile(context.Background(), bad); err == nil {
+			t.Errorf("ValidateFile accepted %q", bad)
+		}
+	}
+}

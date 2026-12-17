@@ -1,0 +1,31 @@
+{{define "content"}}
+<h1>Review the change</h1>
+{{if .Data.Same}}
+<p class="msg">That is the file as it is now: no change, nothing to save and no backup made.</p>
+<p><a href="/config">Back</a></p>
+{{else}}
+{{with .Data.Note}}<p><small>{{.}}</small></p>{{end}}
+{{if .Data.Errors}}<h2>The tool refuses this file</h2><ul class="msgs bad">{{range .Data.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{if .Data.Warnings}}<h2>Notes from the tool</h2><ul class="msgs warn">{{range .Data.Warnings}}<li>{{.}}</li>{{end}}</ul>
+<p><small>Messages about certificate files do not stop a save: they are normal while a certificate is still being set up.</small></p>{{end}}
+<h2>What changes</h2>
+<pre class="diff">{{.Data.Diff}}</pre>
+{{if .Data.OK}}
+<section class="card">
+  <p>Saving keeps the file you have now as <code>.bak.1</code> (unless this is part of the same editing session, within 10 minutes of your last save) and checks the saved file again.</p>
+  <form method="post" action="/confirm">
+    <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="plan" value="{{.Data.Plan.ID}}">
+    <button type="submit">Save the configuration</button> <a href="/config">Cancel</a>
+  </form>
+  <p><small>This confirmation works once and is good for 15 minutes.</small></p>
+</section>
+{{else}}
+<form method="post" action="/config/propose">
+  <h2>Fix it</h2>
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sum" value="{{.Data.Sum}}"><input type="hidden" name="mode" value="raw"><input type="hidden" name="note" value="{{.Data.Note}}">
+  <textarea name="text" rows="26" cols="110" spellcheck="false" wrap="off" class="mono">{{.Data.Text}}</textarea>
+  <p><button type="submit">Review the change</button> <a href="/config">Cancel and start again</a></p>
+</form>
+{{end}}
+{{end}}
+{{end}}

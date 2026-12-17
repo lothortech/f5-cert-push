@@ -201,6 +201,14 @@ func (s *Server) postConfirm(w http.ResponseWriter, r *http.Request, ss *session
 		return
 	}
 	s.audit.log("confirm", ss.User, clientAddr(r), pl.Action+" "+paramText(pl.Params)+" "+pl.Name)
+	if pl.Action == "confsave" {
+		if !ss.Role.CanEditConfig() {
+			s.refuse(w, ss, http.StatusForbidden, "Only the manager and admins can save the configuration.")
+			return
+		}
+		s.confirmConfig(w, r, ss, pl)
+		return
+	}
 	if pl.Action == "sortwrite" {
 		s.confirmUpload(w, r, ss, pl)
 		return

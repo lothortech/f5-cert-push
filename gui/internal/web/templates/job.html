@@ -15,6 +15,14 @@
       {{if .Data.Env.Warnings}}<ul class="msgs warn">{{range .Data.Env.Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
       {{range .Data.Env.Bigips}}{{template "bigip" .}}{{end}}
     {{else}}{{template "results" .Data.Job}}{{end}}
+  {{else if eq .Data.Action "draft"}}
+    {{template "results" .Data.Job}}
+    {{if and .Data.Env (eq .Data.Env.Status "ok")}}
+    <section class="card">
+      <p>A draft configuration was written from what is on the BIG-IP. It is a separate file: nothing is changed until you review it and confirm.</p>
+      <p><a href="/config/raw?draft={{base .Data.Params.path}}">Open the draft in the editor</a></p>
+    </section>
+    {{end}}
   {{else if eq .Data.Action "backups"}}
     {{template "results" .Data.Job}}
     {{if .Data.Env}}{{if .Data.Env.Backups}}

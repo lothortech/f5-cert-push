@@ -59,6 +59,7 @@ type env struct {
 	data string
 	dest string // the folder the configuration uses for certificate "c"
 	log  string // every call the fake tool received
+	conf string // the configuration file the tool is pointed at
 }
 
 // realSort is the project's own f5-cert-sort.sh, which the upload tests run for real.
@@ -77,6 +78,7 @@ const (
 	pwM = "manager long password"
 	pwU = "ordinary long password"
 	pwV = "read only long password!"
+	pwA = "second long passphrase here 4"
 )
 
 func setup(t *testing.T) *env {
@@ -92,6 +94,7 @@ func setup(t *testing.T) *env {
 	heredoc := func(name, body string) string { return "cat <<'J_" + name + "'\n" + body + "\nJ_" + name + "\n" }
 	script := "#!/bin/bash\necho \"$*\" >> " + logf + "\nargs=\" $* \"\ncase \"$args\" in\n" +
 		"*\" --list \"*) " + heredoc("L", strings.ReplaceAll(strings.ReplaceAll(listJSON, "BACKUPDIR", back), "DESTDIR", destDir)) + ";;\n" +
+		"*\" --validate \"*) f=$2; if grep -q BAD \"$f\"; then printf '{\"schema\":1,\"action\":\"validate\",\"exit_code\":2,\"status\":\"usage\",\"errors\":[\"%s:3: unknown setting bogus in [deploy:d]\"],\"warnings\":[]}' \"$f\"; exit 2; elif grep -q NOCERT \"$f\"; then printf '{\"schema\":1,\"action\":\"validate\",\"exit_code\":1,\"status\":\"failed\",\"errors\":[\"cert c: cannot read the private key: /srv/none\"],\"warnings\":[]}'; exit 1; else printf '{\"schema\":1,\"action\":\"validate\",\"exit_code\":0,\"status\":\"ok\",\"errors\":[],\"warnings\":[\"a warning\"]}'; fi;;\n" +
 		"*\" --check \"*) sleep 0.3; " + heredoc("C", checkJSON) + "exit 4;;\n" +
 		"*\" --discover \"*) " + heredoc("D", discJSON) + ";;\n" +
 		"*\" --rollback \"*) " + heredoc("R", rollbackJSON) + ";;\n" +
@@ -105,6 +108,10 @@ func setup(t *testing.T) *env {
 	os.WriteFile(sortTool, []byte("#!/bin/bash\necho \"$*\" >> "+logf+"\nexec "+realSort(t)+" \"$@\"\n"), 0o700)
 	data := filepath.Join(dir, "data")
 	os.MkdirAll(data, 0o700)
+	confDir := filepath.Join(dir, "etc")
+	os.MkdirAll(confDir, 0o700)
+	confFile := filepath.Join(confDir, "f5-cert-push.conf")
+	os.WriteFile(confFile, []byte(sampleConf), 0o600)
 	st, err := users.Open(filepath.Join(data, "users.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -113,18 +120,18 @@ func setup(t *testing.T) *env {
 		n string
 		r users.Role
 		p string
-	}{{"mgr", users.Manager, pwM}, {"usr", users.User, pwU}, {"view", users.Viewer, pwV}} {
+	}{{"mgr", users.Manager, pwM}, {"adm", users.Admin, pwA}, {"usr", users.User, pwU}, {"view", users.Viewer, pwV}} {
 		if err := st.Add(a.n, a.r, a.p); err != nil {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(st, &runner.Runner{Script: tool, Config: "/etc/x.conf", Timeout: 20 * time.Second, SortScript: sortTool}, data, nil, false)
+	s, err := New(st, &runner.Runner{Script: tool, Config: confFile, Timeout: 20 * time.Second, SortScript: sortTool}, data, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { ts.Close(); s.Close() })
-	return &env{s, ts, st, data, destDir, logf}
+	return &env{s, ts, st, data, destDir, logf, confFile}
 }
 
 func client(t *testing.T) *http.Client {
@@ -465,3 +472,24 @@ func TestParallelGuessesCannotBeatTheLock(t *testing.T) {
 		t.Errorf("%d sign-ins", okLogins)
 	}
 }
+
+const sampleConf = `# my configuration
+# keep this comment
+
+[defaults]
+keep = 4
+sync  =  auto
+
+# the lab unit
+[f5:f5a]
+host = 10.0.0.1
+
+[cert:c]
+cert = /srv/c/cert.pem
+key = /srv/c/privkey.pem
+
+[deploy:d]
+f5 = f5a
+cert = c
+profile = www
+`

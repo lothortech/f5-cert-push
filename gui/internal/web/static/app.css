@@ -28,3 +28,6 @@ small { opacity:.75; } pre { overflow:auto; padding:.6rem; background:var(--card
 code { background:rgba(127,127,127,.18); padding:0 .25rem; border-radius:3px; }
 button.danger { background:var(--bad); }
 button.danger:hover { filter:brightness(1.1); }
+textarea.mono, pre.diff { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
+pre.diff { background: var(--card, #f6f6f6); padding: .6rem; overflow-x: auto; }
+label.inline { font-weight: normal; font-size: .85rem; margin-left: .8rem; }
