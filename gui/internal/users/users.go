@@ -301,51 +301,66 @@ func (e LockedError) Error() string { return "account locked until " + e.Until.F
 // Authenticate checks a user name and password. Whatever goes wrong, the caller shows only ErrBadLogin:
 // an unknown user, a wrong password and a locked account look the same. The returned error is the real
 // reason for the audit log (ErrBadLogin for a wrong password or unknown user, LockedError when locked).
+//
+// The attempt is counted and saved BEFORE the (slow) hash check, under the lock, and a success is
+// re-checked against the lock afterwards. So a burst of parallel guesses cannot all slip past a lock that
+// the earlier ones are about to cause: at most MaxFailures guesses can be verified before the account locks.
 func (s *Store) Authenticate(name, pw, addr string, now time.Time) (*Login, error) {
 	s.mu.Lock()
 	_ = s.load()
 	a, ok := s.m[name]
-	var hash string
-	var locked bool
-	var until time.Time
-	if ok {
-		hash = a.Hash
-		if a.LockedUntil.After(now) {
-			locked, until = true, a.LockedUntil
+	if !ok {
+		s.mu.Unlock()
+		VerifyPassword(pw, s.dummy) // the same time as a real check
+		return nil, ErrBadLogin
+	}
+	if a.LockedUntil.After(now) {
+		until := a.LockedUntil
+		s.mu.Unlock()
+		VerifyPassword(pw, s.dummy)
+		return nil, LockedError{until}
+	}
+	a.Failed++
+	if a.Failed > MaxFailures {
+		a.LockedUntil, a.Failed = now.Add(LockFor), 0
+		until := a.LockedUntil
+		err := s.save()
+		s.mu.Unlock()
+		VerifyPassword(pw, s.dummy)
+		if err != nil {
+			return nil, err
 		}
-	} else {
-		hash = s.dummy
+		return nil, LockedError{until}
+	}
+	hash := a.Hash
+	if err := s.save(); err != nil {
+		s.mu.Unlock()
+		return nil, err
 	}
 	s.mu.Unlock()
 
-	good := VerifyPassword(pw, hash) // always run, so every outcome takes about the same time
+	if !VerifyPassword(pw, hash) {
+		return nil, ErrBadLogin
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return nil, err
+	}
+	a, ok = s.m[name]
 	if !ok {
 		return nil, ErrBadLogin
 	}
-	if locked {
-		return nil, LockedError{until}
+	if a.LockedUntil.After(now) { // locked meanwhile by other guesses: a correct one does not undo it
+		return nil, LockedError{a.LockedUntil}
 	}
-	var res *Login
-	err := s.mutate(name, func(a *Account) error {
-		if !good {
-			a.Failed++
-			if a.Failed >= MaxFailures {
-				a.LockedUntil = now.Add(LockFor)
-				a.Failed = 0
-			}
-			return nil
-		}
-		res = &Login{NewAddress: a.LastAddr != "" && a.LastAddr != addr}
-		a.Failed, a.LockedUntil = 0, time.Time{}
-		a.LastLogin, a.LastAddr = now.UTC(), addr
-		res.Account = *a
-		return nil
-	})
-	if err != nil {
+	res := &Login{NewAddress: a.LastAddr != "" && a.LastAddr != addr}
+	a.Failed, a.LockedUntil = 0, time.Time{}
+	a.LastLogin, a.LastAddr = now.UTC(), addr
+	res.Account = *a
+	if err := s.save(); err != nil {
 		return nil, err
-	}
-	if res == nil {
-		return nil, ErrBadLogin
 	}
 	return res, nil
 }

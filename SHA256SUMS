@@ -30,14 +30,14 @@ ae7045c98de711688bb5d98e33f0840964315ccd4a5d770bb3b63298b9a7f916 *./gui/README.m
 031c6ad75dd732a4f6abf4bd7cc5adbd8ce3aa37f1c9d7234bb466b710dc051a *./gui/internal/runner/runner_test.go
 579f1bd8dc0f9590863a285e388fe879ba9424300d21acc9cf97785b42b10f1a *./gui/internal/users/common.go
 0b13b0649d3df9184f4a7cba306dad817ef73d798d37fe46ccc29fdf0917429a *./gui/internal/users/password.go
-68dbd4ae69a2c1f1db3efca7a93469caba65ce0c9b93bfcfac3b28d74cdfd8e2 *./gui/internal/users/users.go
-78354636370a3af942be3d09e41d8a5c9dd4fbc7d2115d473572ad1681dfc544 *./gui/internal/users/users_test.go
+14bf0ddca44dc78a7f0fe1837bf8acb41e95365621b81ed3bc3bb800c25c911b *./gui/internal/users/users.go
+aa9dc63a343a568d593299151de818776d32bdcacc057efd755381f34c2d426d *./gui/internal/users/users_test.go
 3af05de4fbf50690db406462b8fc4993eeb56f0a476645728e6324e787856fd9 *./gui/internal/web/audit.go
-2871f5ebd2047426e902d8ee5d18e27c56a3d2f5edab06d5629b61a48c597462 *./gui/internal/web/handlers.go
+466375a479056f5ea2549de032733a08d5dd47f31a244bf5de72a08c6b697cf1 *./gui/internal/web/handlers.go
 10536dece7401b5961b102eb04f793e752a596471519b4aee67666b976835483 *./gui/internal/web/jobs.go
 228b65e67a024e029570efbffe493dc13aabbcecad11810fdac9ab3e42bb715c *./gui/internal/web/model.go
 4456757f47ce8e04e822e5d1e2b6e57e515f93d073ef4b20a7381685b63c4ae3 *./gui/internal/web/server.go
-efb96e8bc3fe675eb2b803f12817ada8bd01f05414893a0079cabdd333f79578 *./gui/internal/web/session.go
+5323431960d490d673b5f1a233fdb78795647ec60236984a28f8c21277569b66 *./gui/internal/web/session.go
 295d31610ba0d6ca6392b58a324434bea62cfdc0124e06dc5d68c70795da1aba *./gui/internal/web/static/app.css
 e2ec931f4ce6f41cd5924479e21fa86fbd45b8f92e90096afe7828ddf029e586 *./gui/internal/web/templates/dashboard.html
 ffb831487994d906a64ab0c1be25798113058a3f3941b057bb1226a84f58bf47 *./gui/internal/web/templates/discover.html
@@ -46,7 +46,7 @@ c4b60c2edb9eb049eb93339dd8c1be0ee41a46063da0e32c9bc8e5efd6d64e43 *./gui/internal
 1ab5ea6dfac15571ea1e9b89dd731181bae882f0116e193a7c7ebdf4e0e39ae8 *./gui/internal/web/templates/layout.html
 e7454a9bc4fe1eca1c72365bc4c9d1fbb265b06036177b38b798003f37f89c59 *./gui/internal/web/templates/login.html
 d0ed21f8a85c2702d88976162f498a04d7b82baf36065e3d3f6201883da8eac3 *./gui/internal/web/util.go
-3140cbd9673c9c7ee0138c573869919becc41863088050ea467c7179e773e288 *./gui/internal/web/web_test.go
+a2e4e96d75ae06a98c63f6a435c370bd8a368608444ab21f05c733ac9674c3bd *./gui/internal/web/web_test.go
 1f73f2291e65de8e92072cab7eda026ea72a602379ff4f82b2f3e06aaba83651 *./gui/main.go
 471e26c1544955f3aae8d2ab050eb40b11feee5b7da9db4a38551d4b92401c8a *./gui/tests/e2e.sh
 8ecf1b0a90e62abc8576c20741b2f2cbb2530aeefc4b6120cbc5689751c1008e *./html/CHANGELOG.html

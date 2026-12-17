@@ -22,7 +22,7 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 	fail := func(status int, msg string) {
 		s.render(w, "login", status, page{Title: "Sign in", Error: msg, Data: map[string]bool{"NoAccounts": s.Users.Count() == 0}})
 	}
-	if s.limiter.blocked(addr, now) {
+	if !s.limiter.allow(addr, now) {
 		s.audit.log("login.blocked", "", addr, "too many failures from this address")
 		fail(http.StatusTooManyRequests, "Too many failed sign-ins from this address. Wait a few minutes.")
 		return
@@ -38,7 +38,6 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	lg, err := s.Users.Authenticate(name, pw, addr, now)
 	if err != nil {
-		s.limiter.fail(addr, now)
 		var le users.LockedError
 		reason := "bad password or unknown user"
 		if errors.As(err, &le) {
@@ -48,6 +47,7 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 		fail(http.StatusUnauthorized, loginFailed)
 		return
 	}
+	s.limiter.forgive(addr)
 	tok, _ := s.sessions.create(lg.Account.Name, lg.Account.Role, addr, hashTag(lg.Account.Hash), now)
 	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode})
 	s.audit.log("login.ok", lg.Account.Name, addr, "")

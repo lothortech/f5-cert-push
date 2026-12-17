@@ -150,9 +150,12 @@ func TestLoginLockoutAndNewAddress(t *testing.T) {
 	}
 	var le LockedError
 	if _, err := s.Authenticate("mgr", pw1, "10.0.0.2", now.Add(time.Minute)); !errors.As(err, &le) {
-		t.Fatalf("the right password must be refused while locked: %v", err)
+		t.Fatalf("the right password must be refused after %d failures: %v", MaxFailures, err)
 	}
-	if _, err := s.Authenticate("mgr", pw1, "10.0.0.2", now.Add(LockFor+time.Second)); err != nil {
+	if _, err := s.Authenticate("mgr", pw1, "10.0.0.2", now.Add(time.Minute+LockFor-time.Second)); !errors.As(err, &le) {
+		t.Fatalf("still locked: %v", err)
+	}
+	if _, err := s.Authenticate("mgr", pw1, "10.0.0.2", now.Add(time.Minute+LockFor+time.Second)); err != nil {
 		t.Errorf("the lock should have expired: %v", err)
 	}
 	// a success resets the count; unlock by hand also works

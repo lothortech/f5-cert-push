@@ -367,12 +367,56 @@ func TestAddressLimiter(t *testing.T) {
 	l := newLimiter()
 	now := time.Now()
 	for i := 0; i < limitMax; i++ {
-		l.fail("1.2.3.4", now)
+		if !l.allow("1.2.3.4", now) {
+			t.Fatalf("attempt %d refused too early", i)
+		}
 	}
-	if !l.blocked("1.2.3.4", now) || l.blocked("5.6.7.8", now) {
+	if l.allow("1.2.3.4", now) || !l.allow("5.6.7.8", now) {
 		t.Error("limiter")
 	}
-	if l.blocked("1.2.3.4", now.Add(limitWindow+time.Second)) {
+	if !l.allow("1.2.3.4", now.Add(limitWindow+time.Second)) {
 		t.Error("the block did not end")
+	}
+	l.forgive("5.6.7.8")
+	if len(l.fails["5.6.7.8"]) != 0 {
+		t.Error("forgive did not take the attempt back")
+	}
+}
+
+func TestParallelGuessesCannotBeatTheLock(t *testing.T) {
+	e := setup(t)
+	// 40 guesses at once, one of them right: whatever order they run in, the account must end up locked
+	// and the right one must not get in after the lock took effect
+	type res struct{ code int }
+	ch := make(chan res, 40)
+	for i := 0; i < 40; i++ {
+		go func(i int) {
+			c := client(t)
+			pw := "wrong guess number " + string(rune('a'+i%26))
+			if i == 39 {
+				pw = pwU
+			}
+			r, err := c.PostForm(e.ts.URL+"/login", url.Values{"user": {"usr"}, "password": {pw}})
+			if err != nil {
+				ch <- res{0}
+				return
+			}
+			r.Body.Close()
+			ch <- res{r.StatusCode}
+		}(i)
+	}
+	okLogins := 0
+	for i := 0; i < 40; i++ {
+		if (<-ch).code == 303 {
+			okLogins++
+		}
+	}
+	a, _ := e.st.Get("usr")
+	if !a.LockedUntil.After(time.Now()) && a.Failed < users.MaxFailures {
+		t.Errorf("the account is not locked after 39 wrong guesses: %+v", a)
+	}
+	// at most MaxFailures guesses were ever verified, so the right password got in only if it was among them
+	if okLogins > 1 {
+		t.Errorf("%d sign-ins", okLogins)
 	}
 }

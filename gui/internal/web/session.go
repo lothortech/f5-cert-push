@@ -128,15 +128,23 @@ func (l *addrLimiter) prune(addr string, now time.Time) []time.Time {
 	return keep
 }
 
-func (l *addrLimiter) blocked(addr string, now time.Time) bool {
+// allow records an attempt from addr and reports whether it may go on. The attempt is counted before the
+// password is checked, so a burst of parallel requests cannot all pass a limit they are about to reach.
+func (l *addrLimiter) allow(addr string, now time.Time) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.prune(addr, now)) >= limitMax
+	if len(l.prune(addr, now)) >= limitMax {
+		return false
+	}
+	l.fails[addr] = append(l.fails[addr], now)
+	return true
 }
 
-func (l *addrLimiter) fail(addr string, now time.Time) {
+// forgive takes back the newest attempt of addr (a successful sign-in is not a failure).
+func (l *addrLimiter) forgive(addr string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.prune(addr, now)
-	l.fails[addr] = append(l.fails[addr], now)
+	if n := len(l.fails[addr]); n > 0 {
+		l.fails[addr] = l.fails[addr][:n-1]
+	}
 }
