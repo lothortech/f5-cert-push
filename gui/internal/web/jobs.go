@@ -6,18 +6,48 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/lothortech/f5-cert-push/gui/internal/runner"
 )
+
+// liveBuf collects what the tool prints while it runs, so the page can show it before the run ends.
+type liveBuf struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+const liveMax = 128 << 10
+
+func (l *liveBuf) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if room := liveMax - len(l.b); room > 0 {
+		if len(p) > room {
+			p = p[:room]
+		}
+		l.b = append(l.b, p...)
+	}
+	return len(p), nil
+}
+
+func (l *liveBuf) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return string(l.b)
+}
 
 // Job is one action run for a signed-in user. It runs in the background; the page for it refreshes until
 // it is done.
 type Job struct {
 	ID       string
 	Action   string
-	Target   string
+	Params   runner.Params
 	User     string
+	PlanID   string // set when this job is the dry run of a plan the user may confirm
 	Started  time.Time
 	Finished time.Time
 	Done     bool
@@ -25,7 +55,34 @@ type Job struct {
 	TimedOut bool
 	Env      *Envelope // what the tool reported, when it gave valid JSON
 	Stderr   string
+	Live     string // the tool's text so far (a snapshot, filled in by get)
 	Err      string // the tool could not be run, or the request was refused
+
+	live *liveBuf
+}
+
+// Title is a short description for the page.
+func (j Job) Title() string {
+	p := j.Params
+	switch j.Action {
+	case "check":
+		return "Check every deployment"
+	case "discover":
+		return "Discover " + p["bigip"]
+	case "dryrun":
+		return "Dry run of " + p["dep"]
+	case "deploy":
+		return "Deploy " + p["dep"]
+	case "backups":
+		return "Backups of " + p["dep"]
+	case "rollback":
+		return "Roll back " + p["dep"] + " to " + p["set"]
+	case "rename-dry":
+		return "Dry run: rename " + p["from"] + " to " + p["to"] + " on " + p["bigip"]
+	case "rename":
+		return "Rename " + p["from"] + " to " + p["to"] + " on " + p["bigip"]
+	}
+	return j.Action
 }
 
 type jobStore struct {
@@ -56,7 +113,11 @@ func (js *jobStore) get(id string) (Job, bool) {
 	if !ok {
 		return Job{}, false
 	}
-	return *j, true
+	cp := *j
+	if j.live != nil {
+		cp.Live = trimText(j.live.String(), 20000)
+	}
+	return cp, true
 }
 
 func (js *jobStore) update(id string, f func(j *Job)) {
@@ -67,17 +128,17 @@ func (js *jobStore) update(id string, f func(j *Job)) {
 	}
 }
 
-// start runs an action in the background and returns the job. The refusal errors (busy, bad name) come
-// back at once, before a job exists.
-func (s *Server) startJob(user, action, target string) (*Job, error) {
-	// a refused request (bad name, a slow action already running) is reported now, not after the redirect
-	if err := s.Runner.Precheck(action, target); err != nil {
+// startJob runs an action in the background and returns the job. A refused request (bad parameter, a run
+// of that kind already in progress) comes back at once, before a job exists.
+func (s *Server) startJob(user, action string, p runner.Params, planID string) (*Job, error) {
+	if err := s.Runner.Precheck(action, p); err != nil {
 		return nil, err
 	}
-	j := &Job{ID: randToken()[:16], Action: action, Target: target, User: user, Started: s.now().UTC()}
+	j := &Job{ID: randToken()[:16], Action: action, Params: p, User: user, PlanID: planID, Started: s.now().UTC(), live: &liveBuf{}}
 	s.jobs.add(j)
 	go func() {
-		res, err := s.Runner.Run(context.Background(), action, target)
+		res, err := s.Runner.Run(context.Background(), action, p, j.live)
+		okRun := false
 		s.jobs.update(j.ID, func(j *Job) {
 			j.Finished, j.Done = s.now().UTC(), true
 			if err != nil {
@@ -88,9 +149,13 @@ func (s *Server) startJob(user, action, target string) (*Job, error) {
 			var env Envelope
 			if json.Unmarshal(res.Stdout, &env) == nil && env.Schema == 1 {
 				j.Env = &env
+				okRun = env.Status == "ok" && !res.TimedOut
 			}
 		})
-		s.audit.log("job.done", user, "", action+" "+target)
+		if planID != "" {
+			s.plans.ready(planID, okRun)
+		}
+		s.audit.log("job.done", user, "", action+" "+paramText(p)+" exit "+strconv.Itoa(exitOf(err, res)))
 		if action == "check" {
 			if jj, ok := s.jobs.get(j.ID); ok {
 				s.saveLastCheck(&jj)
@@ -98,6 +163,29 @@ func (s *Server) startJob(user, action, target string) (*Job, error) {
 		}
 	}()
 	return j, nil
+}
+
+func exitOf(err error, res *runner.Result) int {
+	if err != nil || res == nil {
+		return -1
+	}
+	return res.ExitCode
+}
+
+func paramText(p runner.Params) string {
+	keys := make([]string, 0, len(p))
+	for k := range p {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for i, k := range keys {
+		if i > 0 {
+			b.WriteByte(' ')
+		}
+		b.WriteString(k + "=" + p[k])
+	}
+	return b.String()
 }
 
 func trimText(s string, n int) string {

@@ -81,6 +81,11 @@ caps) and the web layer (sign-in, sessions, CSRF, Host and Origin checks, roles,
 gui/tests/e2e.sh BINARY TOOL CONFIG [BIGIP]` runs the real server against the real tool with `curl`; given a
 BIG-IP name it also runs a read-only discovery on it.
 
+`bash gui/tests/e2e-live.sh BINARY TOOL SORT` is the live test of the change pages: it uploads two throwaway
+certificates, deploys each through the dry run, confirm and run steps, and rolls back, on a real BIG-IP, using only
+objects named `zzz-gui-*` (removed afterwards; give `F5_TEST_PEER_HOST` for a pair so it ends In Sync). It needs
+`F5_TEST_CONFIRM=yes`, like `f5.sh`.
+
 ## Running the sorting-helper suite
 
 ```bash

@@ -1,0 +1,23 @@
+{{define "content"}}
+<h1>Certificates</h1>
+<p>Upload the files you were given, in any format and under any names. The sort helper finds the certificate that matches the private key, builds the chain, and writes <code>cert.pem</code>, <code>chain.pem</code> and <code>privkey.pem</code> where the configuration expects them. You see what it found before anything is written, and nothing reaches a BIG-IP until you deploy.</p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{if not .Data.Sort}}<p class="msg warn">Uploads are not available: <code>f5-cert-sort.sh</code> was not found next to the tool.</p>{{end}}
+{{if .Data.Rows}}
+<table>
+  <thead><tr><th>Certificate</th><th>Files go to</th></tr></thead>
+  <tbody>{{range .Data.Rows}}<tr><td>{{.Name}}</td><td>{{if .Dest}}<code>{{.Dest}}</code>{{else}}<small>cannot upload: {{.Why}}</small>{{end}}</td></tr>{{end}}</tbody>
+</table>
+{{if .Data.Sort}}
+<form method="post" action="/certs" enctype="multipart/form-data" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Certificate
+    <select name="name" required>{{range .Data.Rows}}{{if .Dest}}<option>{{.Name}}</option>{{end}}{{end}}</select>
+  </label>
+  <label>Files (up to 10, 1 MB each) <input type="file" name="files" multiple required></label>
+  <button type="submit">Check the files</button>
+  <p><small>Password-protected .pfx files are not supported here: convert them first, or use f5-cert-sort.sh at the console.</small></p>
+</form>
+{{end}}
+{{end}}
+{{end}}

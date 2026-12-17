@@ -34,6 +34,9 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 <li>New (in development, not part of any release): <strong><code>gui/</code></strong>, a web front end written in Go that runs
   <code>f5-cert-push.sh</code> through <code>--json</code>. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
   dashboard, a read-only check and discovery. Loopback only for now. See <code>gui/README.md</code>.</li>
+<li>GUI milestone 3: certificate upload (through <code>f5-cert-sort.sh</code>), deploy as dry run, confirm and run, backups
+  and rollback, and profile rename, each change as a server-held plan confirmed once. <code>--list --json</code> also lists
+  each certificate's file locations (<code>certs</code>).</li>
 <li>
 <p><code>--list --json</code> also gives <code>all_bigips</code> (every <code>[f5:]</code> section) and <code>backup_dir_local</code>.</p>
 </li>

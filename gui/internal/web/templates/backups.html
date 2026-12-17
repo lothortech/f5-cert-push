@@ -1,0 +1,12 @@
+{{define "content"}}
+<h1>Backups and rollback</h1>
+<p>Every deployment makes a backup set first, on the BIG-IP and on this server. Choose a deployment to list its sets; from the list you can roll a BIG-IP back to one (you confirm first).</p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{if .Data.Deploys}}
+<form method="post" action="/backups" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Deployment <select name="dep" required>{{range .Data.Deploys}}<option>{{.Name}}</option>{{end}}</select></label>
+  <button type="submit">List backups</button>
+</form>
+{{end}}
+{{end}}

@@ -18,6 +18,9 @@ type Envelope struct {
 	Deploys   []Deploy     `json:"deployments"`
 	AllBigips []Bigip      `json:"all_bigips"`
 	BackupDir string       `json:"backup_dir_local"`
+	Config    string       `json:"config"`
+	CertFiles []CertFiles  `json:"certs"`
+	Backups   []Backup     `json:"backups"`
 	Certs     []CertInfo   `json:"certificates"`
 	Bigips    []Discovered `json:"bigips"`
 }
@@ -121,4 +124,22 @@ type DiscCert struct {
 	Name    string `json:"name"`
 	CN      string `json:"cn"`
 	Expires string `json:"expires"`
+}
+
+// CertFiles are the file locations a [cert:NAME] section names (never their contents).
+type CertFiles struct {
+	Name      string `json:"name"`
+	Cert      string `json:"cert"`
+	Key       string `json:"key"`
+	Chain     string `json:"chain"`
+	Fullchain string `json:"fullchain"`
+	LEDir     string `json:"le_dir"`
+}
+
+type Backup struct {
+	Deployment string `json:"deployment"`
+	Bigip      string `json:"bigip"`
+	Set        string `json:"set"`
+	Files      *int   `json:"files"`
+	Where      string `json:"where"`
 }

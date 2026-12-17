@@ -14,6 +14,10 @@
   <nav>
     <a href="/">Dashboard</a>
     <a href="/discover">Discover</a>
+    {{if rolecan .Role}}<a href="/deploy">Deploy</a>
+    <a href="/certs">Certificates</a>
+    <a href="/backups">Backups</a>
+    <a href="/rename">Rename</a>{{end}}
   </nav>
   <form method="post" action="/logout" class="who">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

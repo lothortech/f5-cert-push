@@ -1,0 +1,19 @@
+{{define "content"}}
+<h1>Uploaded files for {{.Data.Name}}</h1>
+<h2>What the sort helper found</h2>
+<pre>{{.Data.Output}}</pre>
+{{if .Data.OK}}
+<section class="card">
+  <p><strong>Ready to write</strong> <code>cert.pem</code>, <code>chain.pem</code> and <code>privkey.pem</code> into <code>{{.Data.Dest}}</code>. Files already there are moved to a backup folder first. Nothing is sent to a BIG-IP: deploy afterwards.</p>
+  <form method="post" action="/confirm">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="plan" value="{{.Data.Plan.ID}}">
+    <button type="submit">Write the files</button> <a href="/certs">Cancel</a>
+  </form>
+  <p><small>The uploaded copies are deleted when you confirm or cancel, or after 15 minutes.</small></p>
+</section>
+{{else}}
+<p class="msg bad">These files do not make a usable certificate, so nothing was written. The uploaded copies were deleted.</p>
+<p><a href="/certs">Try again</a></p>
+{{end}}
+{{end}}

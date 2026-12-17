@@ -1,0 +1,6 @@
+{{define "content"}}
+<h1>Certificate files for {{.Data.Name}}</h1>
+{{if .Data.OK}}<p class="msg">The files were written to <code>{{.Data.Dest}}</code>. Next: <a href="/deploy">dry-run and deploy</a> it.</p>
+{{else}}<p class="msg bad">The sort helper could not write the files.</p>{{end}}
+<pre>{{.Data.Output}}</pre>
+{{end}}

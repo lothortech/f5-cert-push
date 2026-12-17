@@ -76,7 +76,7 @@ type dashData struct {
 
 func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request, ss *session) {
 	d := dashData{LastCheck: s.loadLastCheck()}
-	res, err := s.Runner.Run(r.Context(), "list", "")
+	res, err := s.Runner.Run(r.Context(), "list", nil, nil)
 	switch {
 	case err != nil:
 		d.ListErr = err.Error()
@@ -96,29 +96,27 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request, ss *sessio
 }
 
 func (s *Server) postCheck(w http.ResponseWriter, r *http.Request, ss *session) {
-	s.start(w, r, ss, "check", "")
+	s.start(w, r, ss, "check", nil)
 }
 
 func (s *Server) postDiscover(w http.ResponseWriter, r *http.Request, ss *session) {
-	s.start(w, r, ss, "discover", r.PostForm.Get("bigip"))
+	s.start(w, r, ss, "discover", runner.Params{"bigip": r.PostForm.Get("bigip")})
 }
 
-func (s *Server) start(w http.ResponseWriter, r *http.Request, ss *session, action, target string) {
-	j, err := s.startJob(ss.User, action, target)
+func (s *Server) start(w http.ResponseWriter, r *http.Request, ss *session, action string, p runner.Params) {
+	j, err := s.startJob(ss.User, action, p, "")
 	if err != nil {
-		msg := "The request was refused."
-		status := http.StatusBadRequest
-		if errors.Is(err, runner.ErrBusy) {
-			msg, status = "Another check or discovery is running. Wait for it to finish.", http.StatusConflict
-		}
-		s.audit.log("job.refused", ss.User, clientAddr(r), action+" "+target+": "+err.Error())
-		p := s.pageFor(ss, "Not started", nil)
-		p.Error = msg
-		s.render(w, "error", status, p)
+		s.failStart(w, r, ss, action, err)
 		return
 	}
-	s.audit.log("job.start", ss.User, clientAddr(r), action+" "+target)
+	s.audit.log("job.start", ss.User, clientAddr(r), action+" "+paramText(p))
 	http.Redirect(w, r, "/jobs/"+j.ID, http.StatusSeeOther)
+}
+
+type jobView struct {
+	Job
+	Plan   *plan // the plan this job is the dry run of, when it may be confirmed now
+	Config string
 }
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -129,7 +127,13 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request, ss *session) {
 		s.render(w, "error", http.StatusNotFound, p)
 		return
 	}
-	s.render(w, "job", http.StatusOK, s.pageFor(ss, "Job", j))
+	v := jobView{Job: j, Config: s.Runner.Config}
+	if j.PlanID != "" && j.Done && ss.Role.CanRun() {
+		if pl, ok := s.plans.get(j.PlanID, s.now()); ok && pl.User == ss.User && pl.Ready && !pl.Used {
+			v.Plan = &pl
+		}
+	}
+	s.render(w, "job", http.StatusOK, s.pageFor(ss, j.Title(), v))
 }
 
 func (s *Server) getDiscover(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -137,7 +141,7 @@ func (s *Server) getDiscover(w http.ResponseWriter, r *http.Request, ss *session
 		Bigips []Bigip
 		Err    string
 	}{}
-	res, err := s.Runner.Run(r.Context(), "list", "")
+	res, err := s.Runner.Run(r.Context(), "list", nil, nil)
 	var env Envelope
 	switch {
 	case err != nil:

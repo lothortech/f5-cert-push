@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"net/url"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -32,6 +33,7 @@ type Server struct {
 
 	sessions *sessionStore
 	jobs     *jobStore
+	plans    *planStore
 	audit    *auditLog
 	limiter  *addrLimiter
 	pages    map[string]*template.Template
@@ -51,11 +53,17 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 		return nil, err
 	}
 	s := &Server{Users: u, Runner: r, DataDir: dataDir, Hosts: hosts, Secure: secure,
-		sessions: newSessionStore(), jobs: newJobStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
+		sessions: newSessionStore(), jobs: newJobStore(), plans: newPlanStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
 	funcs := template.FuncMap{
 		"join":    strings.Join,
 		"stamp":   func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
 		"rolecan": func(r users.Role) bool { return r.CanRun() },
+		"intval": func(p *int) string {
+			if p == nil {
+				return ""
+			}
+			return strconv.Itoa(*p)
+		},
 	}
 	ents, err := fs.ReadDir(assets, "templates")
 	if err != nil {
@@ -74,7 +82,7 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 	return s, nil
 }
 
-func (s *Server) Close() { s.audit.close() }
+func (s *Server) Close() { s.plans.closeAll(); s.audit.close() }
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -88,6 +96,16 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /discover", s.signedIn(s.getDiscover))
 	mux.HandleFunc("POST /discover", s.signedIn(s.needRun(s.postDiscover)))
 	mux.HandleFunc("GET /jobs/{id}", s.signedIn(s.getJob))
+	mux.HandleFunc("GET /deploy", s.signedIn(s.needRun(s.getDeploy)))
+	mux.HandleFunc("POST /deploy", s.signedIn(s.needRun(s.postDeploy)))
+	mux.HandleFunc("GET /rename", s.signedIn(s.needRun(s.getRename)))
+	mux.HandleFunc("POST /rename", s.signedIn(s.needRun(s.postRename)))
+	mux.HandleFunc("GET /backups", s.signedIn(s.needRun(s.getBackups)))
+	mux.HandleFunc("POST /backups", s.signedIn(s.needRun(s.postBackups)))
+	mux.HandleFunc("POST /rollback", s.signedIn(s.needRun(s.postRollback)))
+	mux.HandleFunc("GET /certs", s.signedIn(s.needRun(s.getCerts)))
+	mux.HandleFunc("POST /certs", s.signedIn(s.needRun(s.postCerts)))
+	mux.HandleFunc("POST /confirm", s.signedIn(s.needRun(s.postConfirm)))
 	return s.guard(mux)
 }
 
@@ -119,7 +137,11 @@ func (s *Server) guard(next http.Handler) http.Handler {
 				http.Error(w, "cross-origin request refused", http.StatusForbidden)
 				return
 			}
-			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+			limit := int64(64 << 10)
+			if r.URL.Path == "/certs" {
+				limit = maxUploadBody
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, limit)
 		}
 		next.ServeHTTP(w, r)
 	})
@@ -179,7 +201,14 @@ func (s *Server) signedIn(h ctxHandler) http.HandlerFunc {
 		}
 		ss.Role = acct.Role
 		if r.Method == http.MethodPost {
-			if err := r.ParseForm(); err != nil || !csrfEqual(r.PostForm.Get("csrf"), ss.CSRF) {
+			var perr error
+			if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+				// the whole body is capped below maxMemory, so nothing (a private key) is written to a temp file
+				perr = r.ParseMultipartForm(maxUploadBody + 1<<20)
+			} else {
+				perr = r.ParseForm()
+			}
+			if perr != nil || !csrfEqual(r.PostForm.Get("csrf"), ss.CSRF) {
 				http.Error(w, "the form has expired: go back, reload the page and try again", http.StatusForbidden)
 				return
 			}
@@ -224,3 +253,6 @@ func (s *Server) render(w http.ResponseWriter, name string, status int, p page) 
 func (s *Server) pageFor(ss *session, title string, data any) page {
 	return page{Title: title, User: ss.User, Role: ss.Role, CSRF: ss.CSRF, Data: data}
 }
+
+// maxUploadBody caps a certificate upload: 10 files of 1 MiB, plus the form's own overhead.
+const maxUploadBody = 10<<20 + 256<<10

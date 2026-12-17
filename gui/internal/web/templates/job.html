@@ -1,22 +1,63 @@
 {{define "head"}}{{if not .Data.Done}}<meta http-equiv="refresh" content="3">{{end}}{{end}}
 {{define "content"}}
-<h1>{{if eq .Data.Action "check"}}Check{{else if eq .Data.Action "discover"}}Discover {{.Data.Target}}{{else}}{{.Data.Action}}{{end}}</h1>
+<h1>{{.Title}}</h1>
 <p><small>Started {{stamp .Data.Started}} by {{.Data.User}}{{if .Data.Done}}, finished {{stamp .Data.Finished}}{{end}}</small></p>
 {{if not .Data.Done}}
-  <p class="msg">Running... this page refreshes by itself.</p>
+  <p class="msg">Running... this page refreshes by itself. Do not close the browser: the run continues without it.</p>
+  {{if .Data.Live}}<pre>{{.Data.Live}}</pre>{{end}}
 {{else}}
   {{if .Data.TimedOut}}<p class="msg bad">The run took too long and was stopped.</p>{{end}}
   {{if .Data.Err}}<p class="msg bad">{{.Data.Err}}</p>{{end}}
+
   {{if eq .Data.Action "discover"}}
     {{if .Data.Env}}
       {{if .Data.Env.Errors}}<ul class="msgs bad">{{range .Data.Env.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
       {{if .Data.Env.Warnings}}<ul class="msgs warn">{{range .Data.Env.Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
       {{range .Data.Env.Bigips}}{{template "bigip" .}}{{end}}
-    {{else}}{{template "results" .Data}}{{end}}
+    {{else}}{{template "results" .Data.Job}}{{end}}
+  {{else if eq .Data.Action "backups"}}
+    {{template "results" .Data.Job}}
+    {{if .Data.Env}}{{if .Data.Env.Backups}}
+    <table>
+      <thead><tr><th>BIG-IP</th><th>Backup set</th><th>Where</th><th>Files</th><th></th></tr></thead>
+      <tbody>
+      {{range .Data.Env.Backups}}
+      <tr><td>{{.Bigip}}</td><td>{{.Set}}</td><td>{{.Where}}</td><td>{{intval .Files}}</td>
+        <td>{{if eq .Where "remote"}}<form method="post" action="/rollback">
+          <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dep" value="{{.Deployment}}">
+          <input type="hidden" name="bigip" value="{{.Bigip}}"><input type="hidden" name="set" value="{{.Set}}">
+          <button type="submit" class="danger">Roll back to this set...</button></form>{{end}}</td></tr>
+      {{end}}
+      </tbody>
+    </table>
+    <p><small>"remote" sets are on the BIG-IP and are what a rollback uses; "local" sets are the verified copies on this server.</small></p>
+    {{else}}<p>No backup sets were found.</p>{{end}}{{end}}
   {{else}}
-    {{template "results" .Data}}
+    {{template "results" .Data.Job}}
   {{end}}
-  {{if .Data.Stderr}}<details><summary>The tool's text output</summary><pre>{{.Data.Stderr}}</pre></details>{{end}}
+
+  {{with .Data.Plan}}
+  <section class="card">
+    <h2>Next step</h2>
+    <p>The dry run finished cleanly. <strong>{{.Summary}}.</strong> This changes a live BIG-IP.</p>
+    <form method="post" action="/confirm">
+      <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="plan" value="{{.ID}}">
+      <button type="submit" class="danger">Confirm and run</button> <a href="/">Cancel</a>
+    </form>
+    <p><small>This confirmation is good for 15 minutes, works once, and runs exactly what the dry run showed.</small></p>
+  </section>
+  {{else}}
+    {{if and .Data.PlanID .Data.Env}}{{if ne .Data.Env.Status "ok"}}<p class="msg warn">The dry run did not come out clean, so it cannot be confirmed. Fix what it reports and start again.</p>{{end}}{{end}}
+  {{end}}
+
+  {{if and (eq .Data.Action "deploy") .Data.Env}}{{range .Data.Env.Results}}{{if .BackupSet}}
+  <section class="card">
+    <p>To undo <strong>{{.Deployment}}@{{.Bigip}}</strong>: <a href="/backups">Backups</a>, set <code>{{.BackupSet}}</code>; or at a console:<br>
+    <code>f5-cert-push.sh --config {{$.Data.Config}} --rollback --deploy {{.Deployment}} --f5 {{.Bigip}} --set {{.BackupSet}}</code></p>
+  </section>
+  {{end}}{{end}}{{end}}
+
+  {{if .Data.Stderr}}<details {{if ne .Data.ExitCode 0}}open{{end}}><summary>The tool's text output</summary><pre>{{.Data.Stderr}}</pre></details>{{end}}
 {{end}}
 <p><a href="/">Back to the dashboard</a></p>
 {{end}}

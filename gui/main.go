@@ -45,6 +45,7 @@ Options (every command):
 Options (serve):
   --listen ADDR  address and port (default 127.0.0.1:9446; only loopback addresses in this version)
   --script FILE  f5-cert-push.sh (default: next to this program, else /opt/f5-cert-push/f5-cert-push.sh)
+  --sort-script FILE  f5-cert-sort.sh for certificate uploads (default: next to the tool)
   --config FILE  the tool's configuration (default /etc/f5-cert-push.conf)
 
 The settings can also be kept in DATA/gui.json: {"listen": "...", "script": "...", "config": "..."}.
@@ -299,6 +300,7 @@ func cmdServe(args []string) error {
 	data := dataFlag(fs)
 	listen := fs.String("listen", "", "address:port")
 	script := fs.String("script", "", "f5-cert-push.sh")
+	sortScript := fs.String("sort-script", "", "f5-cert-sort.sh (default: next to the tool; uploads are off without it)")
 	config := fs.String("config", "", "tool configuration")
 	if _, err := parse(fs, args); err != nil {
 		return err
@@ -338,7 +340,15 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
-	srv, err := web.New(st, &runner.Runner{Script: sc, Config: cf}, *data, nil, false)
+	ss := *sortScript
+	if ss == "" {
+		if p := filepath.Join(filepath.Dir(sc), "f5-cert-sort.sh"); fileExists(p) {
+			ss = p
+		}
+	} else if !fileExists(ss) {
+		return fmt.Errorf("the sort helper %s does not exist (--sort-script)", ss)
+	}
+	srv, err := web.New(st, &runner.Runner{Script: sc, Config: cf, SortScript: ss}, *data, nil, false)
 	if err != nil {
 		return err
 	}

@@ -4534,7 +4534,12 @@ json_list() {
     fb+="${fsep}{\"name\":$(jq_s "$f5n"),\"host\":$(jq_s "${CFG[f5:${f5n}|host]}"),\"port\":$(jq_n "$(eff port "f5:${f5n}")"),\"user\":$(jq_s "$(eff user "f5:${f5n}")"),\"partition\":$(jq_s "$(eff partition "f5:${f5n}")")}"
     fsep=","
   done
-  printf '"deployments":[%s],"all_bigips":[%s],"backup_dir_local":%s' "$out" "$fb" "$(jq_s "$(eff backup_dir_local)")"
+  local cb="" csep="" c
+  for c in ${CERTS[@]+"${CERTS[@]}"}; do   # file locations only (never contents)
+    cb+="${csep}{\"name\":$(jq_s "$c"),\"cert\":$(jq_s "${CFG[cert:${c}|cert]-}"),\"key\":$(jq_s "${CFG[cert:${c}|key]-}"),\"chain\":$(jq_s "${CFG[cert:${c}|chain]-}"),\"fullchain\":$(jq_s "${CFG[cert:${c}|fullchain]-}"),\"le_dir\":$(jq_s "${CFG[cert:${c}|le_dir]-}")}"
+    csep=","
+  done
+  printf '"deployments":[%s],"all_bigips":[%s],"certs":[%s],"backup_dir_local":%s' "$out" "$fb" "$cb" "$(jq_s "$(eff backup_dir_local)")"
 }
 
 json_validate() {

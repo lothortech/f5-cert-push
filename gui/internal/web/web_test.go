@@ -20,8 +20,16 @@ import (
 )
 
 const listJSON = `{"schema":1,"action":"list","exit_code":0,"status":"ok","errors":[],"warnings":[],
-"deployments":[{"name":"www<script>alert(1)</script>","enabled":true,"env":"prod","certificate":"c","prefix":"p","bigips":[{"name":"f5a","host":"10.0.0.1"}],"profiles":["www"],"server_profiles":[],"verify":[]}],
-"all_bigips":[{"name":"f5a","host":"10.0.0.1","port":22,"user":"root","partition":"Common"}],"backup_dir_local":"BACKUPDIR"}`
+"deployments":[{"name":"www<script>alert(1)</script>","enabled":true,"env":"prod","certificate":"c","prefix":"p","bigips":[{"name":"f5a","host":"10.0.0.1"}],"profiles":["www"],"server_profiles":[],"verify":[]},
+{"name":"d","enabled":true,"env":"prod","certificate":"c","prefix":"p","bigips":[{"name":"f5a","host":"10.0.0.1"}],"profiles":["www"],"server_profiles":[],"verify":[]},
+{"name":"bad","enabled":true,"env":"prod","certificate":"c","prefix":"p","bigips":[{"name":"f5a","host":"10.0.0.1"}],"profiles":["www"],"server_profiles":[],"verify":[]},
+{"name":"off","enabled":false,"env":"prod","certificate":"c","prefix":"p","bigips":[],"profiles":[],"server_profiles":[],"verify":[]}],
+"all_bigips":[{"name":"f5a","host":"10.0.0.1","port":22,"user":"root","partition":"Common"}],
+"certs":[{"name":"c","cert":"DESTDIR/cert.pem","key":"DESTDIR/privkey.pem","chain":"DESTDIR/chain.pem","fullchain":"","le_dir":""},
+{"name":"odd","cert":"DESTDIR/my.crt","key":"DESTDIR/my.key","chain":"","fullchain":"","le_dir":""},
+{"name":"le","cert":"","key":"","chain":"","fullchain":"","le_dir":"/etc/letsencrypt/live/x"},
+{"name":"evil","cert":"/etc/cert.pem","key":"/etc/privkey.pem","chain":"/etc/../tmp/chain.pem","fullchain":"","le_dir":""}],
+"backup_dir_local":"BACKUPDIR","config":"/etc/x.conf"}`
 
 const checkJSON = `{"schema":1,"action":"run","mode":"check","exit_code":4,"status":"outdated","errors":[],"warnings":["w1"],
 "results":[{"job":"d@f5a","deployment":"d","bigip":"f5a","result":"OUTDATED","exit_code":4,"message":"older certificate"}]}`
@@ -32,11 +40,37 @@ const discJSON = `{"schema":1,"action":"discover","exit_code":0,"status":"ok","e
 "client_ssl":[{"profile":"www","entry":"default","certificate":"c.crt","chain":"ch","key":"k","virtual_servers":[{"name":"vs1","destination":"1.2.3.4:443"}]}],
 "server_ssl":[],"certificates":[{"name":"c.crt","sha256":"","expires":"2027-01-01","cn":"x"}],"unused_certificates":[]}]}`
 
+const dryJSON = `{"schema":1,"action":"run","mode":"dry-run","exit_code":0,"status":"ok","errors":[],"warnings":[],
+"results":[{"job":"d@f5a","deployment":"d","bigip":"f5a","result":"DRYRUN","exit_code":0,"message":"would deploy"}]}`
+const dryBadJSON = `{"schema":1,"action":"run","mode":"dry-run","exit_code":1,"status":"failed","errors":["certificate expired"],"warnings":[],
+"results":[{"job":"bad@f5a","deployment":"bad","bigip":"f5a","result":"FAILED","exit_code":1,"message":"certificate expired"}]}`
+const deployJSON = `{"schema":1,"action":"run","mode":"deploy","exit_code":0,"status":"ok","errors":[],"warnings":[],
+"results":[{"job":"d@f5a","deployment":"d","bigip":"f5a","result":"UPDATED","exit_code":0,"message":"deployed","backup_set":"20261217-093000"}]}`
+const backupsJSON = `{"schema":1,"action":"list-backups","exit_code":0,"status":"ok","errors":[],"warnings":[],
+"backups":[{"deployment":"d","bigip":"f5a","set":"20261217-093000","files":7,"where":"remote"},{"deployment":"d","bigip":"f5a","set":"20261217-093000","files":null,"where":"local"}]}`
+const rollbackJSON = `{"schema":1,"action":"rollback","exit_code":0,"status":"ok","errors":[],"warnings":[],
+"results":[{"job":"d@f5a","deployment":"d","bigip":"f5a","result":"RESTORED","exit_code":0,"message":"restored"}]}`
+const renameJSON = `{"schema":1,"action":"rename-profile","exit_code":0,"status":"ok","errors":[],"warnings":[],"results":[]}`
+
 type env struct {
 	srv  *Server
 	ts   *httptest.Server
 	st   *users.Store
 	data string
+	dest string // the folder the configuration uses for certificate "c"
+	log  string // every call the fake tool received
+}
+
+// realSort is the project's own f5-cert-sort.sh, which the upload tests run for real.
+func realSort(t *testing.T) string {
+	p, err := filepath.Abs("../../../f5-cert-sort.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(p); err != nil {
+		t.Skip("f5-cert-sort.sh not found")
+	}
+	return p
 }
 
 const (
@@ -53,11 +87,22 @@ func setup(t *testing.T) *env {
 	os.WriteFile(filepath.Join(back, "_runs", "20261217T090000Z-1.json"),
 		[]byte(`{"schema":1,"mode":"check","trigger":"cli","started":"2026-12-17T09:00:00Z","exit_code":0,"status":"ok","results":[{"deployment":"d","bigip":"f5a","result":"UPTODATE"}]}`), 0o600)
 	tool := filepath.Join(dir, "tool.sh")
-	script := "#!/bin/bash\ncase \" $* \" in\n" +
-		"*\" --list \"*) cat <<'J'\n" + strings.ReplaceAll(listJSON, "BACKUPDIR", back) + "\nJ\n;;\n" +
-		"*\" --check \"*) sleep 0.3; cat <<'J'\n" + checkJSON + "\nJ\nexit 4;;\n" +
-		"*\" --discover \"*) cat <<'J'\n" + discJSON + "\nJ\n;;\nesac\n"
+	destDir := filepath.Join(dir, "certs", "c")
+	logf := filepath.Join(dir, "calls.log")
+	heredoc := func(name, body string) string { return "cat <<'J_" + name + "'\n" + body + "\nJ_" + name + "\n" }
+	script := "#!/bin/bash\necho \"$*\" >> " + logf + "\nargs=\" $* \"\ncase \"$args\" in\n" +
+		"*\" --list \"*) " + heredoc("L", strings.ReplaceAll(strings.ReplaceAll(listJSON, "BACKUPDIR", back), "DESTDIR", destDir)) + ";;\n" +
+		"*\" --check \"*) sleep 0.3; " + heredoc("C", checkJSON) + "exit 4;;\n" +
+		"*\" --discover \"*) " + heredoc("D", discJSON) + ";;\n" +
+		"*\" --rollback \"*) " + heredoc("R", rollbackJSON) + ";;\n" +
+		"*\" --list-backups \"*) " + heredoc("K", backupsJSON) + ";;\n" +
+		"*\" --rename-profile \"*) " + heredoc("RN", renameJSON) + ";;\n" +
+		"*\" --deploy bad --dry-run \"*) echo 'dry run text' >&2; " + heredoc("B", dryBadJSON) + "exit 1;;\n" +
+		"*\" --deploy \"*\" --dry-run \"*) echo 'dry run text' >&2; sleep 0.3; " + heredoc("Y", dryJSON) + ";;\n" +
+		"*\" --deploy \"*) echo 'deploying' >&2; sleep 0.6; " + heredoc("P", deployJSON) + ";;\nesac\n"
 	os.WriteFile(tool, []byte(script), 0o700)
+	sortTool := filepath.Join(dir, "sort.sh")
+	os.WriteFile(sortTool, []byte("#!/bin/bash\necho \"$*\" >> "+logf+"\nexec "+realSort(t)+" \"$@\"\n"), 0o700)
 	data := filepath.Join(dir, "data")
 	os.MkdirAll(data, 0o700)
 	st, err := users.Open(filepath.Join(data, "users.json"))
@@ -73,13 +118,13 @@ func setup(t *testing.T) *env {
 			t.Fatal(err)
 		}
 	}
-	s, err := New(st, &runner.Runner{Script: tool, Config: "/etc/x.conf", Timeout: 20 * time.Second}, data, nil, false)
+	s, err := New(st, &runner.Runner{Script: tool, Config: "/etc/x.conf", Timeout: 20 * time.Second, SortScript: sortTool}, data, nil, false)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ts := httptest.NewServer(s.Handler())
 	t.Cleanup(func() { ts.Close(); s.Close() })
-	return &env{s, ts, st, data}
+	return &env{s, ts, st, data, destDir, logf}
 }
 
 func client(t *testing.T) *http.Client {

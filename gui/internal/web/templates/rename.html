@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1>Rename a profile</h1>
+<p>Copies a client-ssl or server-ssl profile to a new name and moves every virtual server to it in one transaction. The old profile stays, and an undo script is kept on the BIG-IP. A dry run comes first; nothing changes until you confirm. Use the <strong>active</strong> unit of a pair.</p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{if .Data.Bigips}}
+<form method="post" action="/rename" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>BIG-IP <select name="bigip" required>{{range .Data.Bigips}}<option value="{{.Name}}">{{.Name}} ({{.Host}})</option>{{end}}</select></label>
+  <label>Current profile name <input name="from" required maxlength="140" pattern="[A-Za-z0-9/._-]+"></label>
+  <label>New profile name <input name="to" required maxlength="140" pattern="[A-Za-z0-9/._-]+"></label>
+  <button type="submit">Dry run</button>
+</form>
+{{end}}
+{{end}}

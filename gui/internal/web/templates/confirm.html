@@ -1,0 +1,14 @@
+{{define "content"}}
+<h1>{{.Title}}</h1>
+<section class="card">
+  <p><strong>{{.Data.Summary}}</strong></p>
+  <p>The BIG-IP is put back to what it had just before that run: the certificate objects and the profile settings it captured. The tool checks the result and reports it. This changes a live BIG-IP.</p>
+  <form method="post" action="/confirm">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <input type="hidden" name="plan" value="{{.Data.ID}}">
+    <button type="submit" class="danger">Confirm and roll back</button>
+    <a href="/backups">Cancel</a>
+  </form>
+  <p><small>This confirmation is good for 15 minutes and works once.</small></p>
+</section>
+{{end}}

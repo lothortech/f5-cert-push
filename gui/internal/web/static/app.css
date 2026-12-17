@@ -26,3 +26,5 @@ button.link { background:none; color:var(--accent); padding:0; }
 .st-outdated, .st-OUTDATED, .st-locked, .st-LOCKED { color:var(--warn); font-weight:600; }
 small { opacity:.75; } pre { overflow:auto; padding:.6rem; background:var(--card); border:1px solid var(--line); }
 code { background:rgba(127,127,127,.18); padding:0 .25rem; border-radius:3px; }
+button.danger { background:var(--bad); }
+button.danger:hover { filter:brightness(1.1); }

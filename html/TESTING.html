@@ -135,6 +135,10 @@ hashing, roles, lockout), the runner (fixed arguments, name rules, one slow acti
 caps) and the web layer (sign-in, sessions, CSRF, Host and Origin checks, roles, jobs, escaping). <code>bash
 gui/tests/e2e.sh BINARY TOOL CONFIG [BIGIP]</code> runs the real server against the real tool with <code>curl</code>; given a
 BIG-IP name it also runs a read-only discovery on it.</p>
+<p><code>bash gui/tests/e2e-live.sh BINARY TOOL SORT</code> is the live test of the change pages: it uploads two throwaway
+certificates, deploys each through the dry run, confirm and run steps, and rolls back, on a real BIG-IP, using only
+objects named <code>zzz-gui-*</code> (removed afterwards; give <code>F5_TEST_PEER_HOST</code> for a pair so it ends In Sync). It needs
+<code>F5_TEST_CONFIRM=yes</code>, like <code>f5.sh</code>.</p>
 <h2 id="running-the-sorting-helper-suite">Running the sorting-helper suite</h2>
 <pre><code class="language-bash">tests/sort.sh
 </code></pre>
