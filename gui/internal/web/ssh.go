@@ -40,9 +40,18 @@ func (s *Server) f5(name string) (*conf.F5, string, error) {
 
 // knownHostsFor is the file the tool pins this BIG-IP's host key in: its own setting, else the default
 // of the account that runs the tool (this service).
-func knownHostsFor(f conf.F5) (string, error) {
+func (s *Server) knownHostsFor(f conf.F5) (string, error) {
 	if f.KnownHosts != "" {
-		return f.KnownHosts, nil
+		// the configuration can be edited by any admin: it may not point this page at our own data folder
+		// (the accounts, the audit log, the keys) or at anything that is not a plain file
+		p := filepath.Clean(f.KnownHosts)
+		if rel, err := filepath.Rel(s.DataDir, p); err == nil && !strings.HasPrefix(rel, "..") {
+			return "", errors.New("known_hosts_file may not be inside this service's data folder")
+		}
+		if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {
+			return "", errors.New("known_hosts_file is not a plain file")
+		}
+		return p, nil
 	}
 	h, err := os.UserHomeDir()
 	if err != nil {
@@ -52,7 +61,7 @@ func knownHostsFor(f conf.F5) (string, error) {
 }
 
 func (s *Server) target(f conf.F5) (sshkey.Target, error) {
-	kh, err := knownHostsFor(f)
+	kh, err := s.knownHostsFor(f)
 	if err != nil {
 		return sshkey.Target{}, err
 	}
@@ -85,7 +94,7 @@ func (s *Server) getSSH(w http.ResponseWriter, r *http.Request, ss *session) {
 		if filepath.Dir(f.SSHKey) == s.keyDir() {
 			row.KeyName = filepath.Base(f.SSHKey)
 		}
-		row.KnownHosts, _ = knownHostsFor(f)
+		row.KnownHosts, _ = s.knownHostsFor(f)
 		v.Rows = append(v.Rows, row)
 	}
 	s.render(w, "ssh", http.StatusOK, s.pageFor(ss, "SSH keys", v))

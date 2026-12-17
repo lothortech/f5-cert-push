@@ -235,3 +235,30 @@ func TestNotBashAndBadKeyFile(t *testing.T) {
 		t.Errorf("missing key file: %+v", r)
 	}
 }
+
+func TestPinRefusesALink(t *testing.T) {
+	s, tg, _ := setupServer(t, "pw")
+	key, _ := ScanHostKey(context.Background(), tg.Host, tg.Port, 5*time.Second)
+	dir := filepath.Dir(tg.KnownHosts)
+	os.MkdirAll(dir, 0o700)
+	victim := filepath.Join(t.TempDir(), "victim")
+	os.WriteFile(victim, []byte("keep me\n"), 0o600)
+	if err := os.Symlink(victim, tg.KnownHosts); err != nil {
+		t.Skip("no symlinks here")
+	}
+	if err := Pin(tg.KnownHosts, tg.Host, tg.Port, key); err == nil {
+		t.Error("pinned through a link")
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep me\n" {
+		t.Errorf("the link target was written to: %q", b)
+	}
+	_ = s
+}
+
+func TestLoginErrorsDoNotLeakPaths(t *testing.T) {
+	_, tg, _ := setupServer(t, "pw")
+	r := TestLogin(context.Background(), tg, "/nonexistent/secret/dir/key")
+	if strings.Contains(r.Error, "/nonexistent") || strings.Contains(r.Error, "no such file") {
+		t.Errorf("raw OS error: %q", r.Error)
+	}
+}

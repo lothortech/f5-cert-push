@@ -4,8 +4,8 @@ package web
 
 import (
 	"context"
-	"html"
 	"fmt"
+	"html"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -217,5 +217,36 @@ func TestCSPAllowsOnlyOurOwnScript(t *testing.T) {
 	}
 	if r := mustGet(t, c, e.ts.URL+"/static/app.js"); r.StatusCode != 200 {
 		t.Errorf("app.js: %d", r.StatusCode)
+	}
+}
+
+func TestKnownHostsFileCannotPointAtOurOwnData(t *testing.T) {
+	e, _, _ := sshEnv(t, "pw")
+	c, tok := user(t, e, "mgr", pwM)
+	users := filepath.Join(e.data, "users.json")
+	before, _ := os.ReadFile(users)
+	text := strings.Replace(e.readConf(t), "known_hosts_file = ", "known_hosts_file = "+users+"\n#was ", 1)
+	os.WriteFile(e.conf, []byte(text), 0o600)
+	r := e.post(t, c, "/ssh/hostkey", url.Values{"csrf": {tok}, "f5": {"lab"}})
+	if b := body(r); r.StatusCode == 200 || !strings.Contains(b, "data folder") {
+		t.Errorf("hostkey: %d %s", r.StatusCode, b)
+	}
+	r = e.post(t, c, "/ssh/pin", url.Values{"csrf": {tok}, "f5": {"lab"}, "fingerprint": {"x"}})
+	if r.StatusCode == 200 {
+		t.Errorf("pin: %d", r.StatusCode)
+	}
+	if after, _ := os.ReadFile(users); string(after) != string(before) {
+		t.Error("the accounts file was written to")
+	}
+	// a link is refused too
+	link := filepath.Join(t.TempDir(), "kh")
+	os.Symlink(users, link)
+	text = strings.Replace(e.readConf(t), "known_hosts_file = "+users, "known_hosts_file = "+link, 1)
+	os.WriteFile(e.conf, []byte(text), 0o600)
+	if r := e.post(t, c, "/ssh/pin", url.Values{"csrf": {tok}, "f5": {"lab"}, "fingerprint": {"x"}}); r.StatusCode == 200 {
+		t.Errorf("link: %d", r.StatusCode)
+	}
+	if after, _ := os.ReadFile(users); string(after) != string(before) {
+		t.Error("the accounts file was written through a link")
 	}
 }

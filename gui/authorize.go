@@ -82,8 +82,12 @@ func cmdAuthorize(args []string) error {
 		return errors.New("give --f5 NAME or --host ADDRESS (and --peer ADDRESS for the other unit of a pair)")
 	}
 	for i := range targets {
-		if targets[i].KnownHosts == "" {
-			targets[i].KnownHosts = *kh
+		if *kh != "" {
+			targets[i].KnownHosts = *kh // typed here, at the console: trusted
+		} else if targets[i].KnownHosts != "" {
+			if err := knownHostsAllowedAsRoot(targets[i].KnownHosts); err != nil {
+				return err
+			}
 		}
 		if targets[i].KnownHosts == "" {
 			h, err := os.UserHomeDir()
