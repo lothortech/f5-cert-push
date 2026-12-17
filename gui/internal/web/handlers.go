@@ -1,0 +1,151 @@
+package web
+
+import (
+	"errors"
+	"net/http"
+	"time"
+
+	"github.com/lothortech/f5-cert-push/gui/internal/runner"
+	"github.com/lothortech/f5-cert-push/gui/internal/users"
+)
+
+func (s *Server) getLogin(w http.ResponseWriter, r *http.Request) {
+	data := map[string]bool{"NoAccounts": s.Users.Count() == 0}
+	s.render(w, "login", http.StatusOK, page{Title: "Sign in", Data: data})
+}
+
+const loginFailed = "Invalid user name or password, or the account is locked. Try again later."
+
+func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
+	addr := clientAddr(r)
+	now := s.now()
+	fail := func(status int, msg string) {
+		s.render(w, "login", status, page{Title: "Sign in", Error: msg, Data: map[string]bool{"NoAccounts": s.Users.Count() == 0}})
+	}
+	if s.limiter.blocked(addr, now) {
+		s.audit.log("login.blocked", "", addr, "too many failures from this address")
+		fail(http.StatusTooManyRequests, "Too many failed sign-ins from this address. Wait a few minutes.")
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		fail(http.StatusBadRequest, "The form could not be read.")
+		return
+	}
+	name, pw := r.PostForm.Get("user"), r.PostForm.Get("password")
+	if len(name) > 256 || len(pw) > 1024 {
+		fail(http.StatusBadRequest, loginFailed)
+		return
+	}
+	lg, err := s.Users.Authenticate(name, pw, addr, now)
+	if err != nil {
+		s.limiter.fail(addr, now)
+		var le users.LockedError
+		reason := "bad password or unknown user"
+		if errors.As(err, &le) {
+			reason = "account locked until " + le.Until.Format(time.RFC3339)
+		}
+		s.audit.log("login.failed", name, addr, reason)
+		fail(http.StatusUnauthorized, loginFailed)
+		return
+	}
+	tok, _ := s.sessions.create(lg.Account.Name, lg.Account.Role, addr, hashTag(lg.Account.Hash), now)
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode})
+	s.audit.log("login.ok", lg.Account.Name, addr, "")
+	if lg.NewAddress {
+		s.audit.log("login.new-address", lg.Account.Name, addr, "the previous sign-in came from another address")
+	}
+	http.Redirect(w, r, "/", http.StatusSeeOther)
+}
+
+func (s *Server) postLogout(w http.ResponseWriter, r *http.Request, ss *session) {
+	if c, err := r.Cookie(cookieName); err == nil {
+		s.sessions.destroy(c.Value)
+	}
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode})
+	s.audit.log("logout", ss.User, clientAddr(r), "")
+	http.Redirect(w, r, "/login", http.StatusSeeOther)
+}
+
+type dashData struct {
+	List      *Envelope
+	ListErr   string
+	LastCheck *Job
+	Runs      []RunRecord
+	Busy      bool
+}
+
+func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request, ss *session) {
+	d := dashData{LastCheck: s.loadLastCheck()}
+	res, err := s.Runner.Run(r.Context(), "list", "")
+	switch {
+	case err != nil:
+		d.ListErr = err.Error()
+	default:
+		var env Envelope
+		if jsonUnmarshal(res.Stdout, &env) != nil || env.Schema != 1 {
+			d.ListErr = "the tool gave no usable answer: " + trimText(res.Stderr, 600)
+		} else if env.ExitCode != 0 {
+			d.ListErr = "the configuration has problems: " + joinMax(env.Errors, 5)
+			d.List = &env
+		} else {
+			d.List = &env
+			d.Runs = recentRuns(env.BackupDir, 10)
+		}
+	}
+	s.render(w, "dashboard", http.StatusOK, s.pageFor(ss, "Dashboard", d))
+}
+
+func (s *Server) postCheck(w http.ResponseWriter, r *http.Request, ss *session) {
+	s.start(w, r, ss, "check", "")
+}
+
+func (s *Server) postDiscover(w http.ResponseWriter, r *http.Request, ss *session) {
+	s.start(w, r, ss, "discover", r.PostForm.Get("bigip"))
+}
+
+func (s *Server) start(w http.ResponseWriter, r *http.Request, ss *session, action, target string) {
+	j, err := s.startJob(ss.User, action, target)
+	if err != nil {
+		msg := "The request was refused."
+		status := http.StatusBadRequest
+		if errors.Is(err, runner.ErrBusy) {
+			msg, status = "Another check or discovery is running. Wait for it to finish.", http.StatusConflict
+		}
+		s.audit.log("job.refused", ss.User, clientAddr(r), action+" "+target+": "+err.Error())
+		p := s.pageFor(ss, "Not started", nil)
+		p.Error = msg
+		s.render(w, "error", status, p)
+		return
+	}
+	s.audit.log("job.start", ss.User, clientAddr(r), action+" "+target)
+	http.Redirect(w, r, "/jobs/"+j.ID, http.StatusSeeOther)
+}
+
+func (s *Server) getJob(w http.ResponseWriter, r *http.Request, ss *session) {
+	j, ok := s.jobs.get(r.PathValue("id"))
+	if !ok {
+		p := s.pageFor(ss, "Not found", nil)
+		p.Error = "No such job. Jobs are kept in memory for a while and are lost when the service restarts."
+		s.render(w, "error", http.StatusNotFound, p)
+		return
+	}
+	s.render(w, "job", http.StatusOK, s.pageFor(ss, "Job", j))
+}
+
+func (s *Server) getDiscover(w http.ResponseWriter, r *http.Request, ss *session) {
+	d := struct {
+		Bigips []Bigip
+		Err    string
+	}{}
+	res, err := s.Runner.Run(r.Context(), "list", "")
+	var env Envelope
+	switch {
+	case err != nil:
+		d.Err = err.Error()
+	case jsonUnmarshal(res.Stdout, &env) != nil || env.Schema != 1 || env.ExitCode != 0:
+		d.Err = "the configuration could not be read: " + joinMax(env.Errors, 5)
+	default:
+		d.Bigips = env.AllBigips
+	}
+	s.render(w, "discover", http.StatusOK, s.pageFor(ss, "Discover", d))
+}

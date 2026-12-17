@@ -73,6 +73,14 @@ profiles, `server_profile` lines, three active `verify` lines), and `--rename-pr
 verified copy, the one-transaction move and the undo script, nothing changed when the virtual servers are not
 the planned ones, the copy removed when the move fails, and the command-line refusals.
 
+## Testing the web front end (`gui/`, in development)
+
+Needs Go 1.27 and Linux. `cd gui && go vet ./... && go test ./...` covers the accounts (password policy,
+hashing, roles, lockout), the runner (fixed arguments, name rules, one slow action at a time, timeouts, output
+caps) and the web layer (sign-in, sessions, CSRF, Host and Origin checks, roles, jobs, escaping). `bash
+gui/tests/e2e.sh BINARY TOOL CONFIG [BIGIP]` runs the real server against the real tool with `curl`; given a
+BIG-IP name it also runs a read-only discovery on it.
+
 ## Running the sorting-helper suite
 
 ```bash

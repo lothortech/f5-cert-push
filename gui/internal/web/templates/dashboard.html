@@ -1,0 +1,56 @@
+{{define "content"}}
+<h1>Dashboard</h1>
+{{with .Data.ListErr}}<p class="msg bad">{{.}}</p>{{end}}
+
+{{with .Data.List}}
+<section>
+  <h2>Deployments</h2>
+  {{if .Deploys}}
+  <table>
+    <thead><tr><th>Deployment</th><th>Env</th><th>Certificate</th><th>BIG-IPs</th><th>Profiles</th></tr></thead>
+    <tbody>
+    {{range .Deploys}}
+    <tr{{if not .Enabled}} class="off"{{end}}>
+      <td>{{.Name}}{{if not .Enabled}} <small>(disabled)</small>{{end}}</td>
+      <td>{{.Env}}</td>
+      <td>{{.Certificate}}</td>
+      <td>{{range .Bigips}}{{.Name}} <small>{{.Host}}</small><br>{{end}}</td>
+      <td>{{range .Profiles}}{{.}}<br>{{end}}{{range .ServerProf}}{{.}} <small>server-ssl</small><br>{{end}}</td>
+    </tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{else}}<p>No deployments are configured yet. Use Discover to see what is on a BIG-IP.</p>{{end}}
+</section>
+{{end}}
+
+<section>
+  <h2>Check</h2>
+  {{if rolecan .Role}}
+  <form method="post" action="/check">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <button type="submit">Check every deployment now</button>
+    <small>Read-only: compares each BIG-IP with the certificate files and changes nothing.</small>
+  </form>
+  {{else}}<p><small>Your role is read-only: you cannot start a check.</small></p>{{end}}
+  {{with .Data.LastCheck}}
+    <h3>Last check <small>{{stamp .Started}} by {{.User}}</small></h3>
+    {{template "results" .}}
+  {{else}}<p>No check has been run from this page yet.</p>{{end}}
+</section>
+
+{{if .Data.Runs}}
+<section>
+  <h2>Recent runs</h2>
+  <table>
+    <thead><tr><th>Started</th><th>Mode</th><th>Trigger</th><th>Status</th><th>Results</th></tr></thead>
+    <tbody>
+    {{range .Data.Runs}}
+    <tr><td>{{.Started}}</td><td>{{.Mode}}</td><td>{{.Trigger}}</td><td class="st-{{.Status}}">{{.Status}}</td>
+      <td>{{range .Results}}{{.Deployment}}@{{.Bigip}}: {{.Result}}<br>{{end}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+</section>
+{{end}}
+{{end}}

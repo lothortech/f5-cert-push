@@ -1,0 +1,226 @@
+// Package web is the GUI's HTTP server: sign-in, the dashboard and discovery. Every page needs a session;
+// every state-changing request needs the session's CSRF token and a same-origin Origin header.
+package web
+
+import (
+	"embed"
+	"fmt"
+	"html/template"
+	"io/fs"
+	"net"
+	"net/http"
+	"net/url"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/lothortech/f5-cert-push/gui/internal/runner"
+	"github.com/lothortech/f5-cert-push/gui/internal/users"
+)
+
+//go:embed templates/*.html static/*
+var assets embed.FS
+
+type Server struct {
+	Users   *users.Store
+	Runner  *runner.Runner
+	DataDir string
+	// Hosts are extra Host header values accepted besides the loopback names.
+	Hosts []string
+	// Secure marks the cookie Secure; set when the server is reached over HTTPS.
+	Secure bool
+
+	sessions *sessionStore
+	jobs     *jobStore
+	audit    *auditLog
+	limiter  *addrLimiter
+	pages    map[string]*template.Template
+	nowFn    func() time.Time
+}
+
+func (s *Server) now() time.Time {
+	if s.nowFn != nil {
+		return s.nowFn()
+	}
+	return time.Now()
+}
+
+func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secure bool) (*Server, error) {
+	a, err := openAudit(filepath.Join(dataDir, "audit.log"))
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{Users: u, Runner: r, DataDir: dataDir, Hosts: hosts, Secure: secure,
+		sessions: newSessionStore(), jobs: newJobStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
+	funcs := template.FuncMap{
+		"join":    strings.Join,
+		"stamp":   func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
+		"rolecan": func(r users.Role) bool { return r.CanRun() },
+	}
+	ents, err := fs.ReadDir(assets, "templates")
+	if err != nil {
+		return nil, err
+	}
+	for _, e := range ents {
+		if e.Name() == "layout.html" {
+			continue
+		}
+		t, err := template.New("").Funcs(funcs).ParseFS(assets, "templates/layout.html", "templates/"+e.Name())
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", e.Name(), err)
+		}
+		s.pages[strings.TrimSuffix(e.Name(), ".html")] = t
+	}
+	return s, nil
+}
+
+func (s *Server) Close() { s.audit.close() }
+
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	static, _ := fs.Sub(assets, "static")
+	mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(static)))
+	mux.HandleFunc("GET /login", s.getLogin)
+	mux.HandleFunc("POST /login", s.postLogin)
+	mux.HandleFunc("POST /logout", s.signedIn(s.postLogout))
+	mux.HandleFunc("GET /{$}", s.signedIn(s.getDashboard))
+	mux.HandleFunc("POST /check", s.signedIn(s.needRun(s.postCheck)))
+	mux.HandleFunc("GET /discover", s.signedIn(s.getDiscover))
+	mux.HandleFunc("POST /discover", s.signedIn(s.needRun(s.postDiscover)))
+	mux.HandleFunc("GET /jobs/{id}", s.signedIn(s.getJob))
+	return s.guard(mux)
+}
+
+// guard adds the security headers, refuses a Host header that is not ours (DNS rebinding), and refuses a
+// state-changing request from another origin.
+func (s *Server) guard(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("X-Frame-Options", "DENY")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		if s.Secure {
+			h.Set("Strict-Transport-Security", "max-age=31536000")
+		}
+		if !s.hostOK(r.Host) {
+			http.Error(w, "unknown host name", http.StatusMisdirectedRequest)
+			return
+		}
+		if r.Method != http.MethodGet && r.Method != http.MethodHead {
+			if o := r.Header.Get("Origin"); o != "" {
+				u, err := url.Parse(o)
+				if err != nil || !strings.EqualFold(u.Host, r.Host) {
+					http.Error(w, "cross-origin request refused", http.StatusForbidden)
+					return
+				}
+			} else if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, 64<<10)
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) hostOK(host string) bool {
+	hn := host
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		hn = h
+	}
+	hn = strings.Trim(hn, "[]")
+	switch strings.ToLower(hn) {
+	case "localhost", "127.0.0.1", "::1":
+		return true
+	}
+	for _, h := range s.Hosts {
+		if strings.EqualFold(h, hn) || strings.EqualFold(h, host) {
+			return true
+		}
+	}
+	return false
+}
+
+func clientAddr(r *http.Request) string {
+	h, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return h
+}
+
+type ctxHandler func(w http.ResponseWriter, r *http.Request, ss *session)
+
+// signedIn runs h for a valid session. A state-changing request must carry the session's CSRF token.
+func (s *Server) signedIn(h ctxHandler) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var ss *session
+		if c, err := r.Cookie(cookieName); err == nil {
+			ss = s.sessions.get(c.Value, s.now())
+		}
+		if ss == nil {
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		// the role may have changed, or the account gone, since the sign-in
+		acct, ok := s.Users.Get(ss.User)
+		if !ok {
+			s.sessions.destroyUser(ss.User)
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		if hashTag(acct.Hash) != ss.HashTag { // the password was changed: every older session ends
+			s.sessions.destroyUser(ss.User)
+			s.audit.log("session.ended", ss.User, clientAddr(r), "password changed")
+			http.Redirect(w, r, "/login", http.StatusSeeOther)
+			return
+		}
+		ss.Role = acct.Role
+		if r.Method == http.MethodPost {
+			if err := r.ParseForm(); err != nil || !csrfEqual(r.PostForm.Get("csrf"), ss.CSRF) {
+				http.Error(w, "the form has expired: go back, reload the page and try again", http.StatusForbidden)
+				return
+			}
+		}
+		h(w, r, ss)
+	}
+}
+
+func (s *Server) needRun(h ctxHandler) ctxHandler {
+	return func(w http.ResponseWriter, r *http.Request, ss *session) {
+		if !ss.Role.CanRun() {
+			s.audit.log("denied", ss.User, clientAddr(r), r.Method+" "+r.URL.Path)
+			http.Error(w, "your role is read-only", http.StatusForbidden)
+			return
+		}
+		h(w, r, ss)
+	}
+}
+
+type page struct {
+	Title string
+	User  string
+	Role  users.Role
+	CSRF  string
+	Error string
+	Data  any
+}
+
+func (s *Server) render(w http.ResponseWriter, name string, status int, p page) {
+	t, ok := s.pages[name]
+	if !ok {
+		http.Error(w, "no such page", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.WriteHeader(status)
+	if err := t.ExecuteTemplate(w, "layout", p); err != nil {
+		fmt.Fprintf(w, "<!-- template error -->")
+	}
+}
+
+func (s *Server) pageFor(ss *session, title string, data any) page {
+	return page{Title: title, User: ss.User, Role: ss.Role, CSRF: ss.CSRF, Data: data}
+}

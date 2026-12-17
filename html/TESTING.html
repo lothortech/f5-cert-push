@@ -129,6 +129,12 @@ parsing of their backup inventory lines, the bindings check, both forms of the d
 profiles, <code>server_profile</code> lines, three active <code>verify</code> lines), and <code>--rename-profile</code>: reading the profile, the
 verified copy, the one-transaction move and the undo script, nothing changed when the virtual servers are not
 the planned ones, the copy removed when the move fails, and the command-line refusals.</p>
+<h2 id="testing-the-web-front-end-gui-in-development">Testing the web front end (<code>gui/</code>, in development)</h2>
+<p>Needs Go 1.27 and Linux. <code>cd gui &amp;&amp; go vet ./... &amp;&amp; go test ./...</code> covers the accounts (password policy,
+hashing, roles, lockout), the runner (fixed arguments, name rules, one slow action at a time, timeouts, output
+caps) and the web layer (sign-in, sessions, CSRF, Host and Origin checks, roles, jobs, escaping). <code>bash
+gui/tests/e2e.sh BINARY TOOL CONFIG [BIGIP]</code> runs the real server against the real tool with <code>curl</code>; given a
+BIG-IP name it also runs a read-only discovery on it.</p>
 <h2 id="running-the-sorting-helper-suite">Running the sorting-helper suite</h2>
 <pre><code class="language-bash">tests/sort.sh
 </code></pre>

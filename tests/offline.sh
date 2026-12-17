@@ -553,6 +553,7 @@ if command -v python3 >/dev/null 2>&1; then
   expect_eq "$(jx "d['schema'], d['action'], d['status'], d['exit_code'], d['tool']")" "1 list ok 0 f5-cert-push" "--list --json: the envelope"
   expect_eq "$(jx "d['deployments'][0]['name'], d['deployments'][0]['certificate'], d['deployments'][0]['bigips'][0]['host']")" "d ok 10.0.0.1" "--list --json: the deployment, certificate and BIG-IP"
   expect_has "deployment d" "--list --json: the text output went to stderr"
+  expect_eq "$(jx "d['all_bigips'][0]['name'], d['backup_dir_local']")" "a /var/backups/f5-cert-push" "--list --json: every BIG-IP and the records folder"
   jj --validate --deploy d
   expect_rc 0 "--validate --json exits 0"
   expect_eq "$(jx "d['certificates'][0]['name'], d['certificates'][0]['status'], len(d['certificates'][0]['sha256'])")" "ok ok 64" "--validate --json: the certificate and its fingerprint"

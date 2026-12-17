@@ -31,9 +31,17 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
 <h2 id="unreleased-main">Unreleased (main)</h2>
 <ul>
-<li>New: <strong><code>--json</code></strong>. Stdout carries one JSON document (schema 1) when the run ends, for every action and also
+<li>New (in development, not part of any release): <strong><code>gui/</code></strong>, a web front end written in Go that runs
+  <code>f5-cert-push.sh</code> through <code>--json</code>. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
+  dashboard, a read-only check and discovery. Loopback only for now. See <code>gui/README.md</code>.</li>
+<li>
+<p><code>--list --json</code> also gives <code>all_bigips</code> (every <code>[f5:]</code> section) and <code>backup_dir_local</code>.</p>
+</li>
+<li>
+<p>New: <strong><code>--json</code></strong>. Stdout carries one JSON document (schema 1) when the run ends, for every action and also
   when the run fails or the command line is wrong; the usual text goes to stderr and the exit codes are
-  unchanged. See <a href="OPERATIONS.html#7-logs-and-output">Operations, 7</a>.</li>
+  unchanged. See <a href="OPERATIONS.html#7-logs-and-output">Operations, 7</a>.</p>
+</li>
 <li>
 <p>New: <strong>run records</strong>. Every deploy, <code>--check</code>, <code>--dry-run</code>, <code>--rollback</code> and <code>--rename-profile</code> leaves a
   small JSON file (mode 0600) in <code>&lt;backup_dir_local&gt;/_runs/</code> saying what was asked, what happened and the exit

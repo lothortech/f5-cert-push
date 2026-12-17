@@ -2,6 +2,11 @@
 
 ## Unreleased (main)
 
+- New (in development, not part of any release): **`gui/`**, a web front end written in Go that runs
+  `f5-cert-push.sh` through `--json`. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
+  dashboard, a read-only check and discovery. Loopback only for now. See `gui/README.md`.
+- `--list --json` also gives `all_bigips` (every `[f5:]` section) and `backup_dir_local`.
+
 - New: **`--json`**. Stdout carries one JSON document (schema 1) when the run ends, for every action and also
   when the run fails or the command line is wrong; the usual text goes to stderr and the exit codes are
   unchanged. See [Operations, 7](docs/OPERATIONS.md#7-logs-and-output).

@@ -1,0 +1,18 @@
+{{define "content"}}
+<h1>Discover</h1>
+<p>Reads one BIG-IP and lists its certificates, profiles and virtual servers. Nothing is changed.</p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{if .Data.Bigips}}
+  {{if rolecan .Role}}
+  <form method="post" action="/discover" class="card narrow">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <label>BIG-IP
+      <select name="bigip" required>
+        {{range .Data.Bigips}}<option value="{{.Name}}">{{.Name}} ({{.Host}})</option>{{end}}
+      </select>
+    </label>
+    <button type="submit">Discover</button>
+  </form>
+  {{else}}<p><small>Your role is read-only: you cannot start a discovery.</small></p>{{end}}
+{{else}}{{if not .Data.Err}}<p>The configuration has no [f5:NAME] sections yet.</p>{{end}}{{end}}
+{{end}}

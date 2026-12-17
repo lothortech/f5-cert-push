@@ -1,0 +1,66 @@
+{{define "head"}}{{if not .Data.Done}}<meta http-equiv="refresh" content="3">{{end}}{{end}}
+{{define "content"}}
+<h1>{{if eq .Data.Action "check"}}Check{{else if eq .Data.Action "discover"}}Discover {{.Data.Target}}{{else}}{{.Data.Action}}{{end}}</h1>
+<p><small>Started {{stamp .Data.Started}} by {{.Data.User}}{{if .Data.Done}}, finished {{stamp .Data.Finished}}{{end}}</small></p>
+{{if not .Data.Done}}
+  <p class="msg">Running... this page refreshes by itself.</p>
+{{else}}
+  {{if .Data.TimedOut}}<p class="msg bad">The run took too long and was stopped.</p>{{end}}
+  {{if .Data.Err}}<p class="msg bad">{{.Data.Err}}</p>{{end}}
+  {{if eq .Data.Action "discover"}}
+    {{if .Data.Env}}
+      {{if .Data.Env.Errors}}<ul class="msgs bad">{{range .Data.Env.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
+      {{if .Data.Env.Warnings}}<ul class="msgs warn">{{range .Data.Env.Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
+      {{range .Data.Env.Bigips}}{{template "bigip" .}}{{end}}
+    {{else}}{{template "results" .Data}}{{end}}
+  {{else}}
+    {{template "results" .Data}}
+  {{end}}
+  {{if .Data.Stderr}}<details><summary>The tool's text output</summary><pre>{{.Data.Stderr}}</pre></details>{{end}}
+{{end}}
+<p><a href="/">Back to the dashboard</a></p>
+{{end}}
+
+{{define "bigip"}}
+<section class="card">
+  <h2>{{.Name}} <small>{{.Host}}</small></h2>
+  {{if not .Read}}
+    <p class="msg bad">This BIG-IP could not be read.</p>
+  {{else}}
+    <p>{{.Device}}{{if .Version}}, BIG-IP {{.Version}}{{end}}{{if .Failover}}, {{.Failover}}{{end}}</p>
+    {{if .Groups}}
+    <h3>Device groups</h3>
+    <table><thead><tr><th>Group</th><th>Type</th><th>Auto-sync</th><th>Status</th><th>Members</th></tr></thead><tbody>
+    {{range .Groups}}<tr><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.AutoSync}}</td><td>{{.Status}}</td><td>{{join .Members ", "}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    <h3>Client-ssl profiles with their own certificate</h3>
+    {{if .ClientSSL}}
+    <table><thead><tr><th>Profile</th><th>Entry</th><th>Certificate</th><th>Chain</th><th>Key</th><th>Used by</th></tr></thead><tbody>
+    {{range .ClientSSL}}<tr><td>{{.Profile}}</td><td>{{.Entry}}</td><td>{{.Certificate}}</td><td>{{.Chain}}</td><td>{{.Key}}</td>
+      <td>{{range .Virtuals}}{{.Name}} <small>{{.Destination}}</small><br>{{else}}<small>(no virtual server)</small>{{end}}</td></tr>{{end}}
+    </tbody></table>
+    {{else}}<p><small>None.</small></p>{{end}}
+    {{if .ServerSSL}}
+    <h3>Server-ssl profiles with their own certificate</h3>
+    <table><thead><tr><th>Profile</th><th>Certificate</th><th>Chain</th><th>Key</th><th>Used by</th></tr></thead><tbody>
+    {{range .ServerSSL}}<tr><td>{{.Profile}}</td><td>{{.Certificate}}</td><td>{{.Chain}}</td><td>{{.Key}}</td>
+      <td>{{range .Virtuals}}{{.Name}} <small>{{.Destination}}</small><br>{{else}}<small>(no virtual server)</small>{{end}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .Certificates}}
+    <h3>Certificates</h3>
+    <table><thead><tr><th>Name</th><th>CN</th><th>Expires</th></tr></thead><tbody>
+    {{range .Certificates}}<tr><td>{{.Name}}</td><td>{{.CN}}</td><td>{{.Expires}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .Unused}}
+    <h3>Certificates no profile uses</h3>
+    <table><thead><tr><th>Name</th><th>CN</th><th>Expires</th></tr></thead><tbody>
+    {{range .Unused}}<tr><td>{{.Name}}</td><td>{{.CN}}</td><td>{{.Expires}}</td></tr>{{end}}
+    </tbody></table>
+    {{end}}
+    {{if .KeptVersions}}<p><small>{{.KeptVersions}} older certificate version(s) kept by f5-cert-push for rollback.</small></p>{{end}}
+  {{end}}
+</section>
+{{end}}

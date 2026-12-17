@@ -4529,7 +4529,12 @@ json_list() {
     out+="${sep}{\"name\":$(jq_s "$d"),\"enabled\":$(jq_b "$(eff_bool enabled "$s")"),\"env\":$(jq_s "${CFG[$s|env]:-}"),\"certificate\":$(jq_s "${CFG[$s|cert]}"),\"prefix\":$(jq_s "$(cert_prefix "${CFG[$s|cert]}")"),\"bigips\":[${bs}],\"profiles\":$(jq_lines "${CFG[$s|profile]-}"),\"server_profiles\":$(jq_lines "${CFG[$s|server_profile]-}"),\"verify\":$(jq_lines "${CFG[$s|verify]-}"),\"verify_from\":$(jq_s "$(eff verify_from "$s")")}"
     sep=","
   done
-  printf '"deployments":[%s]' "$out"
+  local fb="" fsep=""
+  for f5n in ${F5S[@]+"${F5S[@]}"}; do
+    fb+="${fsep}{\"name\":$(jq_s "$f5n"),\"host\":$(jq_s "${CFG[f5:${f5n}|host]}"),\"port\":$(jq_n "$(eff port "f5:${f5n}")"),\"user\":$(jq_s "$(eff user "f5:${f5n}")"),\"partition\":$(jq_s "$(eff partition "f5:${f5n}")")}"
+    fsep=","
+  done
+  printf '"deployments":[%s],"all_bigips":[%s],"backup_dir_local":%s' "$out" "$fb" "$(jq_s "$(eff backup_dir_local)")"
 }
 
 json_validate() {

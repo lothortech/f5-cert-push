@@ -1,0 +1,11 @@
+{{define "content"}}
+<h1>Sign in</h1>
+{{if .Data.NoAccounts}}
+<p class="msg warn">No accounts exist yet. On the server, run <code>sudo f5-cert-push-gui init</code> to create the manager account.</p>
+{{end}}
+<form method="post" action="/login" class="card narrow">
+  <label>User name <input name="user" autocomplete="username" required autofocus maxlength="256"></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="1024"></label>
+  <button type="submit">Sign in</button>
+</form>
+{{end}}

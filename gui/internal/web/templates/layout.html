@@ -1,0 +1,50 @@
+{{define "layout"}}<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{.Title}} - f5-cert-push</title>
+<link rel="stylesheet" href="/static/app.css">
+{{block "head" .}}{{end}}
+</head>
+<body>
+<header>
+  <span class="brand">f5-cert-push</span>
+  {{if .User}}
+  <nav>
+    <a href="/">Dashboard</a>
+    <a href="/discover">Discover</a>
+  </nav>
+  <form method="post" action="/logout" class="who">
+    <input type="hidden" name="csrf" value="{{.CSRF}}">
+    <span>{{.User}} <small>({{.Role}})</small></span>
+    <button type="submit" class="link">Sign out</button>
+  </form>
+  {{end}}
+</header>
+<main>
+{{if .Error}}<p class="msg bad" role="alert">{{.Error}}</p>{{end}}
+{{template "content" .}}
+</main>
+</body>
+</html>{{end}}
+
+{{define "results"}}
+{{if .Env}}
+  <p>Status: <strong class="st-{{.Env.Status}}">{{.Env.Status}}</strong> (exit code {{.Env.ExitCode}})</p>
+  {{if .Env.Results}}
+  <table>
+    <thead><tr><th>Deployment</th><th>BIG-IP</th><th>Result</th><th>Detail</th></tr></thead>
+    <tbody>
+    {{range .Env.Results}}
+    <tr><td>{{.Deployment}}</td><td>{{.Bigip}}</td><td class="st-{{.Result}}">{{.Result}}</td><td>{{.Message}}</td></tr>
+    {{end}}
+    </tbody>
+  </table>
+  {{end}}
+  {{if .Env.Errors}}<ul class="msgs bad">{{range .Env.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{if .Env.Warnings}}<ul class="msgs warn">{{range .Env.Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
+{{else}}
+  <p class="msg bad">The tool gave no usable answer (exit code {{.ExitCode}}).{{if .Err}} {{.Err}}{{end}}</p>
+{{end}}
+{{end}}
