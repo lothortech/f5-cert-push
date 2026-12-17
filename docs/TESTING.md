@@ -86,6 +86,14 @@ The configuration editor is covered by `gui/internal/conf` (round trip is byte-e
 restore, stale pages, unwritable folder); `e2e.sh` also saves a change and refuses a bad one through the real tool's
 `--validate`, on a copy of the configuration.
 
+The SSH key wizard is tested against a small SSH server written for the tests (`gui/internal/sshtest`): it takes a
+password and/or `authorized_keys`, runs the commands with the real bash and a stub `tmsh`. They cover key making
+(modes, never overwriting), the install script (idempotent, modes, a missing final newline, hostile comments),
+pinning (wrong fingerprint pins nothing, a changed key is never replaced and no password is sent to it), admin-key
+login, the console command, and the pages. `gui/tests/e2e-live-ssh.sh` runs the wizard against a real BIG-IP: it adds one
+throwaway key (named `zzz-gui-ssh-test`) with an admin key you give it, tests it, runs `--discover`, and removes the key again by the key's own body, never by its comment
+(`F5_TEST_CONFIRM=yes`).
+
 `bash gui/tests/e2e-live.sh BINARY TOOL SORT` is the live test of the change pages: it uploads two throwaway
 certificates, deploys each through the dry run, confirm and run steps, and rolls back, on a real BIG-IP, using only
 objects named `zzz-gui-*` (removed afterwards; give `F5_TEST_PEER_HOST` for a pair so it ends In Sync). It needs

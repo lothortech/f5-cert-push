@@ -3,9 +3,9 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: milestone M4 of 8.** Working now: accounts and sign-in, the dashboard, a read-only check of every
+**Status: milestone M5 of 8.** Working now: accounts and sign-in, the dashboard, a read-only check of every
 deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run), backups and rollback,
-renaming a profile, and editing the configuration. Not yet: the SSH key wizard, remote access (HTTPS and an
+renaming a profile, editing the configuration, and the SSH key wizard. Not yet: remote access (HTTPS and an
 address allow-list), user management in the browser, and notifications. Until remote access exists the server only listens on a loopback address.
 
 ## Build and test (needs Go 1.27)
@@ -84,4 +84,29 @@ current file and a restore button, which goes through the same review and confir
 "Draft from a BIG-IP" runs `--discover --write-config` into `DATA/drafts/` and opens the draft in the text editor;
 it is only ever a proposal, never written over the live file without the review. The service account needs write
 access to the configuration's *folder* (the new file is renamed into place); the GUI says so if it does not have it.
+
+## SSH keys
+
+`SSH keys` (manager and admins) walks through what USER-GUIDE sections 3-4 and SETUP section 5 describe:
+
+1. **Make the key** (ed25519 or ECDSA) in `DATA/keys/`, mode 0600, with a comment naming this server. An existing
+   key is never replaced. The page shows the public key and fingerprint; the private key is never shown or exported.
+2. **Put it on the BIG-IP**, your choice each time:
+   - *Instructions:* the public key, the exact command to paste on the BIG-IP (with a copy button), and the SSH allow-list hint.
+   - *Do it for me:* `sudo f5-cert-push-gui authorize-key --f5 NAME` (or `--host ADDR [--peer ADDR]`). The root
+     password is typed **at this server's console, never in a browser**, because a password sent through a web page
+     passes the browser, its extensions and any proxy in front. It is used for one login, is not written anywhere
+     and is not logged; the key is added only if absent, with `.ssh` at 700 and `authorized_keys` at 600, and the
+     key login is tested straight away. `--admin-key FILE` logs in with a key you already use instead of a
+     password. If the BIG-IP refuses password login, the command says so and points at the instructions.
+3. **Pin the host key**: the page shows the fingerprint the BIG-IP presents and the command to read the real ones
+   on its console; the key is pinned in `known_hosts` **only if what you paste back contains that fingerprint**
+   (the same check is made by `authorize-key`, which asks for it, or takes `--fingerprint` for scripts). A key that
+   differs from one already pinned is never replaced from here.
+4. **Test the login** as the tool makes it (this key only, host key checked), with the BIG-IP's version, the
+   address it sees this server as, and the prerequisites: a bash root shell with tmsh (not Appliance Mode) and the
+   SSH allow list. **Use this key** sets `ssh_key` for a BIG-IP through the configuration review.
+
+The one script the pages use is `static/app.js` (the copy buttons); the content security policy allows scripts
+from this server only.
 

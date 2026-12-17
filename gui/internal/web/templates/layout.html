@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - f5-cert-push</title>
 <link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
 {{block "head" .}}{{end}}
 </head>
 <body>
@@ -19,6 +20,7 @@
     <a href="/backups">Backups</a>
     <a href="/rename">Rename</a>
     <a href="/config">Configuration</a>{{end}}
+    {{if roleedit .Role}}<a href="/ssh">SSH keys</a>{{end}}
   </nav>
   <form method="post" action="/logout" class="who">
     <input type="hidden" name="csrf" value="{{.CSRF}}">

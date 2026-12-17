@@ -31,6 +31,8 @@ const usage = `f5-cert-push-gui ` + version + `
 
   serve                     run the web interface
   init                      create the manager account (the first one; console only)
+  authorize-key --f5 NAME | --host ADDR [--peer ADDR]
+                            put the tool's public key on a BIG-IP (password typed here, never in a browser)
   passwd NAME               set a user's password
   user add NAME [--role admin|user|viewer]
   user remove NAME
@@ -69,6 +71,8 @@ func main() {
 		err = cmdServe(args)
 	case "init":
 		err = cmdInit(args)
+	case "authorize-key":
+		err = cmdAuthorize(args)
 	case "passwd":
 		err = cmdPasswd(args)
 	case "user":

@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 )
 
@@ -343,4 +344,53 @@ func splitLines(s string) []string {
 		return nil
 	}
 	return strings.Split(s, "\n")
+}
+
+// F5 is what the tool's configuration says about one BIG-IP, for the key wizard.
+type F5 struct {
+	Name       string
+	Host       string
+	Port       int
+	User       string
+	SSHKey     string
+	KnownHosts string // the [f5:] setting, else [defaults], else ""
+}
+
+// F5s lists the [f5:NAME] sections with their connection settings (the tool's defaults filled in).
+func (d *Doc) F5s() []F5 {
+	secs := d.Sections()
+	def := map[string]string{}
+	for _, s := range secs {
+		if s.Name == "defaults" {
+			for _, st := range s.Settings {
+				def[st.Key] = st.Value
+			}
+		}
+	}
+	var out []F5
+	for _, s := range secs {
+		name, ok := strings.CutPrefix(s.Name, "f5:")
+		if !ok {
+			continue
+		}
+		f := F5{Name: name, Port: 22, User: "root", KnownHosts: def["known_hosts_file"]}
+		for _, st := range s.Settings {
+			switch st.Key {
+			case "host":
+				f.Host = st.Value
+			case "port":
+				if n, err := strconv.Atoi(st.Value); err == nil && n > 0 && n < 65536 {
+					f.Port = n
+				}
+			case "user":
+				f.User = st.Value
+			case "ssh_key":
+				f.SSHKey = st.Value
+			case "known_hosts_file":
+				f.KnownHosts = st.Value
+			}
+		}
+		out = append(out, f)
+	}
+	return out
 }

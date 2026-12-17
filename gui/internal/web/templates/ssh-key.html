@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>Put the key {{.Data.Key.Name}} on a BIG-IP</h1>
+<p>{{.Data.Key.Type}}, fingerprint <code>{{.Data.Key.Fingerprint}}</code></p>
+<h2>The public key</h2>
+<textarea id="pub" readonly rows="3" cols="100" class="mono">{{.Data.Key.Line}}</textarea>
+<p><button type="button" data-copy="pub">Copy</button></p>
+
+<h2>Way 1: instructions</h2>
+<p>On the BIG-IP (console, or an admin SSH session), as root, paste:</p>
+<textarea id="cmd" readonly rows="4" cols="100" class="mono">{{.Data.Console}}</textarea>
+<p><button type="button" data-copy="cmd">Copy</button></p>
+<p><small>If the BIG-IP restricts SSH, also allow this server: <code>tmsh modify sys sshd allow add { THIS-SERVER-ADDRESS }</code> then <code>tmsh save sys config</code>.</small></p>
+
+<h2>Way 2: do it for me</h2>
+<p>The BIG-IP's root password is typed <strong>at this server's console, never in a browser</strong>: a password sent through a web page passes the browser, its extensions and any proxy in front. It is used for one login and is not stored, logged or shown again. The command also asks you to confirm the BIG-IP's host key fingerprint before anything is sent.</p>
+{{if .Data.CLI}}
+<textarea id="cli" readonly rows="2" cols="100" class="mono">{{.Data.CLI}}</textarea>
+<p><button type="button" data-copy="cli">Copy</button> For an HA pair, run it once for each unit's <code>[f5:]</code> name, or use <code>--host A --peer B</code>.</p>
+{{end}}
+<p><small>If the BIG-IP does not allow root password login, the command says so; use way 1.</small></p>
+<p>Then: <a href="/ssh">choose this key for the BIG-IP, check its host key and test the login</a>.</p>
+{{end}}

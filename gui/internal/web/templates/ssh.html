@@ -1,0 +1,38 @@
+{{define "content"}}
+<h1>SSH keys</h1>
+<p>The tool logs in to each BIG-IP with an SSH key made for it alone. The steps: <strong>1</strong> make the key, <strong>2</strong> put its public half on the BIG-IP, <strong>3</strong> check and pin the BIG-IP's host key, <strong>4</strong> test the login. The private key never leaves this server and is never shown.</p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+
+<h2>1. Keys</h2>
+{{if .Data.Keys}}
+<table><thead><tr><th>Name</th><th>Type</th><th>Fingerprint</th><th></th></tr></thead><tbody>
+{{range .Data.Keys}}<tr><td>{{.Name}}</td><td>{{.Type}}</td><td><code>{{.Fingerprint}}</code></td><td><a href="/ssh/key?name={{.Name}}">Put it on a BIG-IP</a></td></tr>{{end}}
+</tbody></table>
+{{else}}<p>No key yet.</p>{{end}}
+<form method="post" action="/ssh/key" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <label>Name <input name="name" value="f5-cert-push" pattern="[a-z0-9][a-z0-9_-]*" maxlength="32" required></label>
+  <label>Type <select name="type"><option value="ed25519">ed25519 (recommended)</option><option value="ecdsa">ECDSA P-256</option></select></label>
+  <button type="submit">Make a key</button>
+  <p><small>It is made here, mode 0600, with a comment naming this server. An existing key is never replaced.</small></p>
+</form>
+
+<h2>2-4. Each BIG-IP</h2>
+{{if .Data.Rows}}
+<table><thead><tr><th>BIG-IP</th><th>Address</th><th>Key in the configuration</th><th>Steps</th></tr></thead><tbody>
+{{range .Data.Rows}}
+<tr><td>{{.Name}}</td><td>{{.Host}}:{{.Port}} <small>as {{.User}}</small></td>
+ <td>{{if .SSHKey}}<code>{{.SSHKey}}</code>{{else}}<small>none: the tool uses the service account's default keys</small>{{end}}</td>
+ <td>
+  <form method="post" action="/ssh/use" class="inline">
+    <input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="f5" value="{{.Name}}">
+    <select name="key">{{range $.Data.Keys}}<option>{{.Name}}</option>{{end}}</select> <button type="submit">Use this key...</button>
+  </form>
+  <form method="post" action="/ssh/hostkey" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="f5" value="{{.Name}}"><button type="submit">3. Check the host key</button></form>
+  <form method="post" action="/ssh/test" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="f5" value="{{.Name}}"><button type="submit">4. Test the login</button></form>
+ </td></tr>
+{{end}}
+</tbody></table>
+<p><small>The host key is pinned in <code>known_hosts</code> of the account that runs the tool (or the <code>known_hosts_file</code> you set).</small></p>
+{{else}}<p>The configuration has no <code>[f5:NAME]</code> section yet: add one on the <a href="/config">Configuration</a> page first.</p>{{end}}
+{{end}}

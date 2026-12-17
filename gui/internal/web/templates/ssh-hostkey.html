@@ -1,0 +1,22 @@
+{{define "content"}}
+<h1>Host key of {{.Data.F5.Name}}</h1>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+<p>{{.Data.F5.Host}}:{{.Data.F5.Port}} presents a <code>{{.Data.Type}}</code> host key with the fingerprint:</p>
+<p><code>{{.Data.Presented}}</code></p>
+{{if eq .Data.State "pinned"}}
+<p class="msg">{{if .Data.JustPinned}}Pinned now in <code>{{.Data.KnownHosts}}</code>.{{else}}This key is already pinned in <code>{{.Data.KnownHosts}}</code>.{{end}}</p>
+{{else if eq .Data.State "changed"}}
+<p class="msg bad">A different key is pinned for this address. Do not continue unless you know the BIG-IP was reinstalled.</p>
+{{else}}
+{{if .Data.Mismatch}}<p class="msg bad">What you pasted does not contain this fingerprint. Nothing was pinned. If the address is right, something may be in the way: stop and check.</p>{{end}}
+<p>Do not trust it yet. On the BIG-IP's own console run:</p>
+<pre>{{.Data.ConsoleHelp}}</pre>
+<p>Paste the output (or the matching fingerprint) here. It is pinned only if it contains the fingerprint above.</p>
+<form method="post" action="/ssh/pin">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="f5" value="{{.Data.F5.Name}}">
+  <textarea name="fingerprint" rows="5" cols="90" class="mono" spellcheck="false" required></textarea>
+  <p><button type="submit">Check and pin</button></p>
+</form>
+{{end}}
+<p><a href="/ssh">Back</a></p>
+{{end}}

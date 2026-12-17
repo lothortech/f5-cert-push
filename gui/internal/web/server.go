@@ -114,6 +114,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /config/draft", s.signedIn(s.needEdit(s.postConfigDraft)))
 	mux.HandleFunc("GET /config/backups", s.signedIn(s.needEdit(s.getConfigBackups)))
 	mux.HandleFunc("POST /config/restore", s.signedIn(s.needEdit(s.postConfigRestore)))
+	mux.HandleFunc("GET /ssh", s.signedIn(s.needEdit(s.getSSH)))
+	mux.HandleFunc("POST /ssh/key", s.signedIn(s.needEdit(s.postSSHKey)))
+	mux.HandleFunc("GET /ssh/key", s.signedIn(s.needEdit(s.getSSHKey)))
+	mux.HandleFunc("POST /ssh/use", s.signedIn(s.needEdit(s.postSSHUse)))
+	mux.HandleFunc("POST /ssh/hostkey", s.signedIn(s.needEdit(s.postSSHHostKey)))
+	mux.HandleFunc("POST /ssh/pin", s.signedIn(s.needEdit(s.postSSHPin)))
+	mux.HandleFunc("POST /ssh/test", s.signedIn(s.needEdit(s.postSSHTest)))
 	mux.HandleFunc("POST /confirm", s.signedIn(s.needRun(s.postConfirm)))
 	return s.guard(mux)
 }
@@ -123,7 +130,7 @@ func (s *Server) Handler() http.Handler {
 func (s *Server) guard(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")

@@ -31,3 +31,4 @@ button.danger:hover { filter:brightness(1.1); }
 textarea.mono, pre.diff { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .85rem; }
 pre.diff { background: var(--card, #f6f6f6); padding: .6rem; overflow-x: auto; }
 label.inline { font-weight: normal; font-size: .85rem; margin-left: .8rem; }
+form.inline { display: inline-block; margin: .15rem .4rem .15rem 0; }

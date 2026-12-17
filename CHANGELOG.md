@@ -5,6 +5,9 @@
 - New (in development, not part of any release): **`gui/`**, a web front end written in Go that runs
   `f5-cert-push.sh` through `--json`. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
   dashboard, a read-only check and discovery. Loopback only for now. See `gui/README.md`.
+- GUI milestone 5: an SSH key wizard: make the tool's key, put it on a BIG-IP by instructions or with
+  `f5-cert-push-gui authorize-key` (password typed at the console, never in a browser), pin the host key only
+  against the fingerprint the BIG-IP's console shows, and test the login and the BIG-IP's prerequisites.
 - GUI milestone 4: a configuration editor (form and text views) that keeps comments and order, validates every
   save with the tool's own `--validate`, shows a diff and asks to confirm, keeps two backups with a 10-minute
   editing-session rule, restores from a backup, and drafts a configuration from a BIG-IP.
