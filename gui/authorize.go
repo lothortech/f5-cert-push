@@ -85,7 +85,7 @@ func cmdAuthorize(args []string) error {
 		if *kh != "" {
 			targets[i].KnownHosts = *kh // typed here, at the console: trusted
 		} else if targets[i].KnownHosts != "" {
-			if err := knownHostsAllowedAsRoot(targets[i].KnownHosts); err != nil {
+			if err := knownHostsAllowedAsRoot(targets[i].KnownHosts, dataDir(*data)); err != nil {
 				return err
 			}
 		}
@@ -126,7 +126,7 @@ func cmdAuthorize(args []string) error {
 	failed := false
 	for _, t := range targets {
 		fmt.Fprintf(os.Stderr, "== %s (%s:%d)\n", t.label, t.Host, t.Port)
-		if err := pinHostKey(ctx, t.Target, *fp); err != nil {
+		if err := pinHostKey(ctx, t.Target, *fp, dataDir(*data)); err != nil {
 			fmt.Fprintln(os.Stderr, "   not done:", err)
 			failed = true
 			continue
@@ -189,7 +189,7 @@ func readSecret(fromStdin bool, prompt string) (string, error) {
 
 // pinHostKey makes sure the BIG-IP's host key is in known_hosts, asking you to confirm its fingerprint
 // against the BIG-IP's own console first. A key that is already pinned is just checked.
-func pinHostKey(ctx context.Context, t sshkey.Target, given string) error {
+func pinHostKey(ctx context.Context, t sshkey.Target, given, data string) error {
 	key, err := sshkey.ScanHostKey(ctx, t.Host, t.Port, 15*time.Second)
 	if err != nil {
 		return fmt.Errorf("cannot reach %s:%d: %w", t.Host, t.Port, err)
@@ -223,7 +223,7 @@ func pinHostKey(ctx context.Context, t sshkey.Target, given string) error {
 	if err := sshkey.Pin(t.KnownHosts, t.Host, t.Port, key); err != nil {
 		return err
 	}
-	handOver(t.KnownHosts)
+	handOver(t.KnownHosts, data)
 	fmt.Fprintln(os.Stderr, "   host key pinned in", t.KnownHosts)
 	return nil
 }

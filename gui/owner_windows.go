@@ -2,6 +2,8 @@
 
 package main
 
-func handOver(path string) {}
+func dataDir(flagValue string) string { return flagValue }
 
-func knownHostsAllowedAsRoot(path string) error { return nil }
+func handOver(path, data string) {}
+
+func knownHostsAllowedAsRoot(path, data string) error { return nil }

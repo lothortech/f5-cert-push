@@ -43,9 +43,24 @@ func (s *Server) f5(name string) (*conf.F5, string, error) {
 func (s *Server) knownHostsFor(f conf.F5) (string, error) {
 	if f.KnownHosts != "" {
 		// the configuration can be edited by any admin: it may not point this page at our own data folder
-		// (the accounts, the audit log, the keys) or at anything that is not a plain file
+		// (the accounts, the audit log, the keys) or at anything that is not a plain file. Both sides are
+		// resolved through links first, and anything that cannot be resolved is refused.
 		p := filepath.Clean(f.KnownHosts)
-		if rel, err := filepath.Rel(s.DataDir, p); err == nil && !strings.HasPrefix(rel, "..") {
+		if !filepath.IsAbs(p) {
+			return "", errors.New("known_hosts_file must be an absolute path")
+		}
+		realData, err := filepath.EvalSymlinks(s.DataDir)
+		if err != nil {
+			return "", errors.New("the data folder cannot be resolved")
+		}
+		realDir, err := filepath.EvalSymlinks(filepath.Dir(p))
+		if err != nil {
+			realDir = filepath.Dir(p) // a folder that does not exist yet cannot be a link into the data folder
+			if _, serr := os.Lstat(realDir); serr == nil {
+				return "", errors.New("known_hosts_file's folder cannot be resolved")
+			}
+		}
+		if rel, err := filepath.Rel(realData, filepath.Join(realDir, filepath.Base(p))); err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
 			return "", errors.New("known_hosts_file may not be inside this service's data folder")
 		}
 		if fi, err := os.Lstat(p); err == nil && !fi.Mode().IsRegular() {

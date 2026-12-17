@@ -238,10 +238,7 @@ func Pin(file, host string, port int, key ssh.PublicKey) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
 		return err
 	}
-	if fi, err := os.Lstat(file); err == nil && !fi.Mode().IsRegular() {
-		return errors.New(file + " is not a plain file (a link or a device): not writing to it")
-	}
-	f, err := os.OpenFile(file, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	f, err := openAppend(file)
 	if err != nil {
 		return err
 	}

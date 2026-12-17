@@ -250,3 +250,22 @@ func TestKnownHostsFileCannotPointAtOurOwnData(t *testing.T) {
 		t.Error("the accounts file was written through a link")
 	}
 }
+
+func TestKnownHostsFolderLinkIntoDataIsRefused(t *testing.T) {
+	e, _, _ := sshEnv(t, "pw")
+	c, tok := user(t, e, "mgr", pwM)
+	linkDir := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Symlink(e.data, linkDir); err != nil {
+		t.Skip("no symlinks here")
+	}
+	before, _ := os.ReadFile(filepath.Join(e.data, "users.json"))
+	text := strings.Replace(e.readConf(t), "known_hosts_file = ", "known_hosts_file = "+filepath.Join(linkDir, "users.json")+"\n#was ", 1)
+	os.WriteFile(e.conf, []byte(text), 0o600)
+	r := e.post(t, c, "/ssh/pin", url.Values{"csrf": {tok}, "f5": {"lab"}, "fingerprint": {"x"}})
+	if r.StatusCode == 200 {
+		t.Errorf("pin through a folder link: %d", r.StatusCode)
+	}
+	if after, _ := os.ReadFile(filepath.Join(e.data, "users.json")); string(after) != string(before) {
+		t.Error("the accounts file was written through a folder link")
+	}
+}

@@ -262,3 +262,20 @@ func TestLoginErrorsDoNotLeakPaths(t *testing.T) {
 		t.Errorf("raw OS error: %q", r.Error)
 	}
 }
+
+func TestPinRefusesAHardLinkedFile(t *testing.T) {
+	_, tg, _ := setupServer(t, "pw")
+	key, _ := ScanHostKey(context.Background(), tg.Host, tg.Port, 5*time.Second)
+	os.MkdirAll(filepath.Dir(tg.KnownHosts), 0o700)
+	victim := filepath.Join(t.TempDir(), "victim")
+	os.WriteFile(victim, []byte("keep me\n"), 0o600)
+	if err := os.Link(victim, tg.KnownHosts); err != nil {
+		t.Skip("no hard links here")
+	}
+	if err := Pin(tg.KnownHosts, tg.Host, tg.Port, key); err == nil {
+		t.Error("wrote to a file with two names")
+	}
+	if b, _ := os.ReadFile(victim); string(b) != "keep me\n" {
+		t.Errorf("victim changed: %q", b)
+	}
+}
