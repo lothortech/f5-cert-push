@@ -24,11 +24,18 @@ type access struct {
 	proxies []netip.Prefix
 	hosts   []string
 	direct  bool // this server itself speaks HTTPS
+	// boundRemote is fixed when the listener is opened: it is bound beyond this machine, so the allow list
+	// stays in force until a restart whatever the saved settings say
+	boundRemote bool
+	boundHost   string // the address the listener is bound to: always an accepted Host name
 }
 
 func (a *access) publicHosts() []string {
 	a.mu.RLock()
 	defer a.mu.RUnlock()
+	if a.boundHost != "" {
+		return append(append([]string(nil), a.hosts...), a.boundHost)
+	}
 	return a.hosts
 }
 
@@ -43,7 +50,10 @@ func (s *Server) ApplySettings(st settings.Settings, tlsDirect bool) error {
 		return err
 	}
 	s.acc.mu.Lock()
-	s.acc.remote, s.acc.allow, s.acc.proxies = st.Remote(), allow, proxies
+	if s.acc.boundRemote && len(allow) == 0 {
+		allow = s.acc.allow // never drop the list while the listener is open to others
+	}
+	s.acc.remote, s.acc.allow, s.acc.proxies = st.Remote() || s.acc.boundRemote, allow, proxies
 	s.acc.hosts = append([]string(nil), st.PublicHosts...)
 	if h, _, err := net.SplitHostPort(st.Listen); err == nil && h != "" {
 		s.acc.hosts = append(s.acc.hosts, h) // reached by its own address
@@ -64,6 +74,27 @@ func addrOf(hostport string) (netip.Addr, bool) {
 		return netip.Addr{}, false
 	}
 	return a.Unmap(), true
+}
+
+// SetBound tells the server where its listener really is. From then on, a listener bound beyond this machine
+// keeps the allow list on until the service is restarted, whatever the saved settings become.
+func (s *Server) SetBound(a net.Addr) {
+	ad, ok := addrOf(a.String())
+	s.acc.mu.Lock()
+	defer s.acc.mu.Unlock()
+	if !ok || !ad.IsLoopback() {
+		s.acc.boundRemote, s.acc.remote = true, true // unknown counts as open: fail closed
+		if h, _, err := net.SplitHostPort(a.String()); err == nil {
+			s.acc.boundHost = h
+		}
+	}
+}
+
+// Bound reports whether the listener is open beyond this machine.
+func (s *Server) Bound() bool {
+	s.acc.mu.RLock()
+	defer s.acc.mu.RUnlock()
+	return s.acc.boundRemote
 }
 
 // Permit is for the listener: may this connecting address talk to us at all? It is the cheap early check,
@@ -162,4 +193,10 @@ func (l PermitListener) Accept() (net.Conn, error) {
 		}
 		c.Close()
 	}
+}
+
+func (a *access) allowList() []netip.Prefix {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.allow
 }

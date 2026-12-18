@@ -406,3 +406,45 @@ func TestAuditPage(t *testing.T) {
 		t.Error("audit detail not escaped")
 	}
 }
+
+func TestGateStaysOnWhileTheListenerIsOpen(t *testing.T) {
+	e := setup(t)
+	remote := settings.Settings{Listen: "192.0.2.10:9446", Allow: []string{"198.51.100.0/24"}, TLS: "self-signed", IdleMinutes: 30, MaxHours: 12}
+	e.srv.ApplySettings(remote, true)
+	e.srv.SetBound(&net_addr{"192.0.2.10:9446"})
+	h := e.srv.Handler()
+	// the manager saves "this machine only" (taking effect at the next restart): the open listener must keep
+	// its limit, and an empty list must not drop it
+	e.srv.ApplySettings(settings.Default(), true)
+	if rec := doFrom(h, "GET", "/login", "203.0.113.5:1", nil, nil, ""); rec.Code != -1 {
+		t.Errorf("a stranger got in after the settings were switched to local: %d", rec.Code)
+	}
+	if rec := doFrom(h, "GET", "/login", "198.51.100.9:1", nil, nil, ""); rec.Code != 200 {
+		t.Errorf("an allowed source was shut out: %d", rec.Code)
+	}
+	// a loopback-bound server is not made remote by SetBound
+	e2 := setup(t)
+	e2.srv.SetBound(&net_addr{"127.0.0.1:9446"})
+	if e2.srv.Bound() {
+		t.Error("loopback counted as open")
+	}
+}
+
+func TestAuditLongLinesDoNotHideLaterEvents(t *testing.T) {
+	e := setup(t)
+	c, _ := user(t, e, "mgr", pwM)
+	f, _ := os.OpenFile(filepath.Join(e.data, "audit.log"), os.O_APPEND|os.O_WRONLY, 0o600)
+	f.WriteString(`{"time":"x","event":"huge","detail":"` + strings.Repeat("a", 300<<10) + `"}` + "\n")
+	f.Close()
+	e.srv.audit.log("after.the.huge.line", "mgr", "1.1.1.1", "d")
+	if b := body(mustGet(t, c, e.ts.URL+"/audit")); !strings.Contains(b, "after.the.huge.line") {
+		t.Error("an event after an oversized line is hidden")
+	}
+	e.srv.audit.log("u", strings.Repeat("n", 5000), "a", strings.Repeat("d", 5000))
+	b, _ := os.ReadFile(filepath.Join(e.data, "audit.log"))
+	for _, l := range strings.Split(string(b), "\n") {
+		if strings.Contains(l, `"event":"u"`) && len(l) > 2000 {
+			t.Errorf("an audit line of %d bytes: fields are not capped", len(l))
+		}
+	}
+}

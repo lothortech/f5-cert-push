@@ -375,6 +375,7 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return err
 	}
+	srv.SetBound(ln.Addr())
 	ln = web.PermitListener{Listener: ln, S: srv}
 	scheme := "http"
 	if tc != nil {

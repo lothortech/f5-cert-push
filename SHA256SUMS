@@ -43,10 +43,10 @@ ffc0162526844a3e02f6f2778b1af98b46657842cfbc142dcc9d19af1137c3e9 *./gui/internal
 0b13b0649d3df9184f4a7cba306dad817ef73d798d37fe46ccc29fdf0917429a *./gui/internal/users/password.go
 eed548fad84b52ad5ef4312ffdf7461b4104c8bf55af2edca7650f3fdabf173d *./gui/internal/users/users.go
 aa9dc63a343a568d593299151de818776d32bdcacc057efd755381f34c2d426d *./gui/internal/users/users_test.go
-b87a0ca3d5d4c64304d5f74753347007feb6f163480c04b74d1cbd90baa51883 *./gui/internal/web/access.go
-cf02f81863f16076161943703976c68d3e663fd81490eed7d3e442bc4b471fb4 *./gui/internal/web/accounts.go
-9057c25214a01549c2d07b7077472db6f6fd9e1fd83deb9d69d7212eb5d18874 *./gui/internal/web/accounts_test.go
-3af05de4fbf50690db406462b8fc4993eeb56f0a476645728e6324e787856fd9 *./gui/internal/web/audit.go
+e25458e45e572cc0ab0f927efbe9ca3996fa24c33e6e33540e214ac4a36c546e *./gui/internal/web/access.go
+cb4916097f35fab3c2119a24f36e9d324c5a9048182710f5a6440d4af506cf19 *./gui/internal/web/accounts.go
+e1a39e135e02b1b65fe7912c97fd2b4dcd983a2e8f79e351c995510645bfd296 *./gui/internal/web/accounts_test.go
+222512bc78fa3b8f5b7ed2885a801eb1361a473ac56a796505f4f3a72fb18b43 *./gui/internal/web/audit.go
 cf766848bf20d13dd75724abf3c40e447964776493a661f2dceda6eaf32a857e *./gui/internal/web/changes.go
 82f69c8376314183b6343ff7f2987412576052ca90ccb72a2b4894272d849b9e *./gui/internal/web/changes_test.go
 0683c91d975f2a62680a5f83dc96d4cb3a10a99ff8797cf9a59f6013bd49f01d *./gui/internal/web/chown_unix.go
@@ -92,7 +92,7 @@ a886785a240bf7646a0b53215cd94fc48837de86604ad04ecb5411d13d8346de *./gui/internal
 f0ceccb735ffe8365c35bcab22e6be0ce51130d7cdbc7fb83822022b20aa7319 *./gui/internal/web/templates/users.html
 d0ed21f8a85c2702d88976162f498a04d7b82baf36065e3d3f6201883da8eac3 *./gui/internal/web/util.go
 39c86e88af40363fdcae5e545afbd2fa57768b103fc0f172522fb91b0c904969 *./gui/internal/web/web_test.go
-8bae0f63a84f18e4a8b33b789837f88824df053c85d74fbc3b72b3adcd53bd69 *./gui/main.go
+203b65d8ea8f3b31f047f730007a941666ad75c6fbac53497e47665f45c695fa *./gui/main.go
 ca41912775cdd777e33bd8ca9d58e760bfe9bc8a7a3bec18cdff0a04ff62b2d2 *./gui/owner_unix.go
 ea5b649be627c4c05a95428de48e96cbad49b144627d1d311286672b35ba8fec *./gui/owner_windows.go
 c2c4436e47e7ba45fcbaf775d3657494bb68eaf151bc72d4b9d87f63400aeb09 *./gui/tests/e2e-live-ssh.sh

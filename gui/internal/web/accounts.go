@@ -262,8 +262,11 @@ func (s *Server) postSettings(w http.ResponseWriter, r *http.Request, ss *sessio
 		return
 	}
 	// do not let the manager lock themself out: the address making this request must stay allowed
-	if st.Remote() {
+	if st.Remote() || s.Bound() {
 		nets, _ := settings.ParseNets(st.Allow)
+		if len(nets) == 0 {
+			nets = s.acc.allowList()
+		}
 		if a, err := netip.ParseAddr(addr); err != nil || !(a.Unmap().IsLoopback() || settings.Contains(nets, a)) {
 			fail("Your own address (" + addr + ") is not in the allowed sources, so you would be locked out. Add it, or the network it is in.")
 			return
@@ -315,12 +318,21 @@ func (s *Server) getAudit(w http.ResponseWriter, r *http.Request, ss *session) {
 		if fi, e := f.Stat(); e == nil && fi.Size() > tail {
 			f.Seek(fi.Size()-tail, io.SeekStart)
 		}
-		sc := bufio.NewScanner(f)
-		sc.Buffer(make([]byte, 64<<10), 256<<10)
+		rd := bufio.NewReaderSize(f, 64<<10)
 		var all []auditEvent
-		for sc.Scan() {
+		for {
+			line, isPrefix, err := rd.ReadLine()
+			if err != nil {
+				break
+			}
+			if isPrefix { // a line that is too long: skip all of it and carry on with the next
+				for isPrefix && err == nil {
+					_, isPrefix, err = rd.ReadLine()
+				}
+				continue
+			}
 			var e auditEvent
-			if jsonUnmarshal(sc.Bytes(), &e) != nil || e.Event == "" {
+			if jsonUnmarshal(line, &e) != nil || e.Event == "" {
 				continue // the first line of the tail may be cut off
 			}
 			all = append(all, e)
