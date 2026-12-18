@@ -216,4 +216,4 @@ Failures of runs that **cron, certbot or root** started are found through the to
 other than root cannot read them. The Notifications page says so when it finds files it cannot read, and it never
 takes "nothing readable" to mean "all well": alerts are left as they are. Two settings fix it: put `run_record_mode = 0640` in `[defaults]` of the tool's configuration (the records are then
 group-readable), and give the service account access to the backup folder: `f5-cert-push-gui-install.sh
---grant-backups` does it with a POSIX ACL (needs `setfacl`), or use a group of your own. Runs started from the GUI are written by the service account itself, so they are always readable.
+--grant-backups /var/backups/f5-cert-push` (the folder you name, never one read from the configuration) does it with a POSIX ACL (needs `setfacl`), or use a group of your own. Runs started from the GUI are written by the service account itself, so they are always readable.

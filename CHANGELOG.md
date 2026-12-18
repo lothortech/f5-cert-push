@@ -5,7 +5,7 @@
 - New (in development, not part of any release): **`gui/`**, a web front end written in Go that runs
   `f5-cert-push.sh` through `--json`. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
   dashboard, a read-only check and discovery. Loopback only for now. See `gui/README.md`.
-- GUI milestone 8: `f5-cert-push-gui-install.sh` (verifies the program's SHA-256 before running it, makes the service
+- GUI milestone 8: `f5-cert-push-gui-install.sh` (`--grant-backups DIR` names the folder explicitly; verifies the program's SHA-256 before running it, makes the service
   account and a hardened systemd service, upgrades in place with a roll-back, `--uninstall`), `gui/build.sh` (static
   Linux amd64 and arm64 programs with `SHA256SUMS`), log rotation for the audit log, and `gui/SECURITY.md`, a
   security review of the interface. New tool setting **`run_record_mode`** (`0600` default, `0640` or `0644`) so the

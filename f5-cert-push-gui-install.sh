@@ -23,8 +23,9 @@
 #   --data DIR        data folder (default /var/lib/f5-cert-push-gui)
 #   --rw PATH         one more folder the service may write (repeatable); the backup folder, the folders of the
 #                     certificate files and the configuration's folder are found from the configuration
-#   --grant-backups   give the service account access to the tool's backup folder (and the run records in it) with a
-#                     POSIX ACL, so it can read what cron, certbot and root write there (needs setfacl)
+#   --grant-backups DIR  give the service account access to DIR, the tool's backup folder (backup_dir_local), with a
+#                     POSIX ACL, so it can read what cron, certbot and root write there (needs setfacl). The folder is
+#                     never taken from the configuration, which the service can edit: you name it.
 #   --no-init         do not offer to create the manager account
 #   --no-start        install but do not start
 #   --uninstall       stop and remove the service and the program (the data folder and the account stay)
@@ -44,7 +45,7 @@ info() { echo "==> $*" >&2; }
 warn() { echo "    warning: $*" >&2; }
 
 from="" url="$DEFAULT_URL" tool="" config="" svc_user="f5gui" data="/var/lib/f5-cert-push-gui"
-rw_extra=() grant_backups=0 do_init=1 do_start=1 uninstall=0 purge=0 stage=""
+rw_extra=() grant_backups="" do_init=1 do_start=1 uninstall=0 purge=0 stage=""
 
 while (($#)); do
   case "$1" in
@@ -55,7 +56,7 @@ while (($#)); do
     --user) svc_user="${2:?--user needs a name}"; shift 2 ;;
     --data) data="${2:?--data needs a folder}"; shift 2 ;;
     --rw) rw_extra+=("${2:?--rw needs a folder}"); shift 2 ;;
-    --grant-backups) grant_backups=1; shift ;;
+    --grant-backups) grant_backups="${2:?--grant-backups needs the backup folder}"; shift 2 ;;
     --no-init) do_init=0; shift ;;
     --no-start) do_start=0; shift ;;
     --uninstall) uninstall=1; shift ;;
@@ -68,6 +69,14 @@ done
 
 [[ "$svc_user" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || die "the service account name must be lower-case letters, digits, _ or -"
 safe_path() { [[ "$1" =~ ^/[A-Za-z0-9._/+@=,:~-]+$ && ${#1} -le 300 && "$1" != *..* && "$1" != *//* ]]; }
+# a folder root may be asked to change or let the service write: plain characters, and nowhere in the system's own trees
+forbidden_tree() {
+  local p="$1" t
+  for t in /etc /usr /bin /sbin /lib /lib32 /lib64 /libx32 /boot /root /proc /sys /dev /run /home /opt /srv/ssh /var/spool /var/lib/dpkg /var/lib/rpm /var/log; do
+    [[ "$p" == "$t" || "$p" == "$t"/* ]] && return 0
+  done
+  [[ "$p" == / ]]
+}
 safe_path "$data" || die "--data must be an absolute path of plain characters"
 [[ "$data" != / ]] || die "--data cannot be /"
 for p in ${rw_extra[@]+"${rw_extra[@]}"}; do safe_path "$p" || die "--rw $p: use an absolute path of plain characters"; done
@@ -174,7 +183,7 @@ declare -A rw=()
 rw["$data"]=1
 tooldir_note=""
 if [[ -f "$config" ]]; then
-  cdir="$(dirname "$config")"
+  cdir="$(dirname "$config")"; cfg_folder="$cdir"
   if [[ "$cdir" == /etc ]]; then
     tooldir_note="the configuration is directly in /etc, so the web editor cannot save it (the service may not write /etc). Move it to /etc/f5-cert-push/ and run this again."
   else
@@ -191,10 +200,16 @@ else
   warn "the configuration $config does not exist yet; the folders it names are not added to the service's write list"
 fi
 for p in ${rw_extra[@]+"${rw_extra[@]}"}; do rw["$p"]=1; done
+# Only what the person running this script named (--data, --rw) and the configuration's own folder are taken as they
+# are. Folders the configuration names (it is a file the service may edit) must not be inside a system tree.
 for p in "${!rw[@]}"; do
-  case "$p" in /|/etc|/usr|/bin|/sbin|/lib|/lib64|/var|/boot|/proc|/sys|/dev|/root|/home)
-    if [[ "$p" != "$data" ]]; then warn "not giving the service write access to $p (too wide); use a folder of its own"; unset 'rw[$p]'; fi ;;
-  esac
+  [[ "$p" == "$data" || "$p" == "${cfg_folder:-/nonexistent}" ]] && continue
+  keep=0; for e in ${rw_extra[@]+"${rw_extra[@]}"}; do [[ "$e" == "$p" ]] && keep=1; done
+  ((keep)) && continue
+  if forbidden_tree "$p" || [[ "$p" == /var ]]; then
+    warn "not giving the service write access to $p (the configuration names it, and it is inside a system folder); add it with --rw $p if you really want that"
+    unset 'rw[$p]'
+  fi
 done
 rwlist=""
 for p in $(printf '%s\n' "${!rw[@]}" | sort); do rwlist+=" -$p"; done   # "-" = ignore a folder that does not exist yet
@@ -300,13 +315,18 @@ check_read "$config" "the configuration"
 if [[ -f "$config" ]]; then
   while IFS= read -r k; do check_read "$k" "an SSH key named in the configuration"; done < <(grep -E '^[[:space:]]*ssh_key[[:space:]]*=' "$config" | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]+$//' | sort -u)
 fi
-if ((grant_backups)); then
+if [[ -n "$grant_backups" ]]; then
   command -v setfacl >/dev/null || die "--grant-backups needs setfacl (package acl)"
-  bdir="$(F5_CERT_PUSH_TRIGGER=install "$tool" --config "$config" --list --json 2>/dev/null | grep -o '"backup_dir_local":"[^"]*"' | sed 's/^[^:]*:"//; s/"$//' || true)"
-  safe_path "$bdir" || die "could not find backup_dir_local in the configuration"
-  [[ -d "$bdir" ]] || install -d -m 0700 "$bdir"
-  setfacl -R -m "u:$svc_user:rwX" "$bdir"
-  setfacl -R -d -m "u:$svc_user:rwX" "$bdir"
+  bdir="$grant_backups"
+  safe_path "$bdir" || die "--grant-backups: use an absolute path of plain characters"
+  forbidden_tree "$bdir" && die "--grant-backups: $bdir is inside a system folder; name the tool's backup folder (backup_dir_local)"
+  real="$(realpath -e -- "$bdir" 2>/dev/null)" || die "--grant-backups: $bdir does not exist"
+  [[ "$real" == "$bdir" && ! -L "$bdir" && -d "$bdir" ]] || die "--grant-backups: $bdir must be a real folder, not a link (it resolves to $real)"
+  [[ "$(stat -c %u "$bdir")" == 0 ]] || die "--grant-backups: $bdir is not owned by root"
+  forbidden_tree "$real" && die "--grant-backups: $real is inside a system folder"
+  # -P: never follow a link found inside the folder
+  setfacl -P -R -m "u:$svc_user:rwX" "$bdir"
+  setfacl -P -R -d -m "u:$svc_user:rwX" "$bdir"
   info "gave $svc_user access to $bdir (existing files, and files that root, cron and certbot create there later)"
   echo "    note: the tool writes run records mode 0600, which an ACL cannot open up. Put   run_record_mode = 0640   in [defaults] of $config so records written by root, cron and certbot can be read." >&2
 fi
