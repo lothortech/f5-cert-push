@@ -29,6 +29,13 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="251-2026-12-18">2.5.1 (2026-12-18)</h2>
+<p>Hardening of the web interface's installer, found by reviews right after 2.5.0. Nothing else changed.</p>
+<ul>
+<li><code>f5-cert-push-gui-install.sh</code>: the run-record folder is now set up through the folder itself (<code>cd -P</code>, relative
+  names, checked again), so a link swapped in meanwhile cannot redirect root; downloads are retried (a refused
+  connection to GitHub is common enough to matter).</li>
+</ul>
 <h2 id="250-2026-12-18">2.5.0 (2026-12-18)</h2>
 <p>A web interface, and the groundwork the tool needed for it. <strong><code>f5-cert-push.sh</code> behaves as before</strong> apart from
 <code>--json</code>, run records and <code>run_record_mode</code> below; everything else in the tool is unchanged. The interface is

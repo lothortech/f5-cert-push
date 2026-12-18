@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.5.1 (2026-12-18)
+
+Hardening of the web interface's installer, found by reviews right after 2.5.0. Nothing else changed.
+
+- `f5-cert-push-gui-install.sh`: the run-record folder is now set up through the folder itself (`cd -P`, relative
+  names, checked again), so a link swapped in meanwhile cannot redirect root; downloads are retried (a refused
+  connection to GitHub is common enough to matter).
+
 ## 2.5.0 (2026-12-18)
 
 A web interface, and the groundwork the tool needed for it. **`f5-cert-push.sh` behaves as before** apart from
