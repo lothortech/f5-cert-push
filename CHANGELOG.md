@@ -5,6 +5,13 @@
 - New (in development, not part of any release): **`gui/`**, a web front end written in Go that runs
   `f5-cert-push.sh` through `--json`. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
   dashboard, a read-only check and discovery. Loopback only for now. See `gui/README.md`.
+- GUI milestone 7: notifications. A list of what needs attention (failed, rolled-back or CRITICAL deployments,
+  out-of-date or unreachable BIG-IPs, a pair not In Sync, a certificate within 21 days of expiry, a lockout or a
+  sign-in from a new address) with a banner on every page, a scheduled check (every 12 hours), one alert per
+  condition with a daily reminder that replaces the last one and a "resolved" message, and optional webhook,
+  syslog and email channels with test buttons (manager only; secrets are write-only). Failures from cron and
+  certbot runs are found through the run records when the service account may read them. Not yet: alerts for
+  rejected uploads.
 - GUI milestone 6: reaching the GUI from other machines and managing who may. Settings (manager only): address and
   port, **allowed sources** (required, never "anywhere"), HTTPS (a certificate the program makes for itself, with its
   fingerprint printed at start, or your own), trusted reverse proxies and public host names, and session lengths.

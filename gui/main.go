@@ -395,6 +395,9 @@ func cmdServe(args []string) error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	bgctx, bgstop := context.WithCancel(ctx)
+	defer bgstop() // runs before srv.Close, which waits for the background work
+	srv.StartBackground(bgctx)
 	go func() {
 		<-ctx.Done()
 		sh, cancel := context.WithTimeout(context.Background(), 10*time.Second)

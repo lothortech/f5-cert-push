@@ -32,3 +32,7 @@ textarea.mono, pre.diff { font-family: ui-monospace, Menlo, Consolas, monospace;
 pre.diff { background: var(--card, #f6f6f6); padding: .6rem; overflow-x: auto; }
 label.inline { font-weight: normal; font-size: .85rem; margin-left: .8rem; }
 form.inline { display: inline-block; margin: .15rem .4rem .15rem 0; }
+.banner { padding:.5rem 1rem; text-align:center; font-weight:600; background:#fff4d6; border-bottom:1px solid var(--line); }
+.banner a { color:inherit; }
+.banner.sev-critical, .banner.sev-high { background:#fde2e2; color:var(--bad); }
+.sev-critical, .sev-high { color:var(--bad); font-weight:600; } .sev-warn { color:var(--warn); font-weight:600; } .sev-info { font-weight:600; }

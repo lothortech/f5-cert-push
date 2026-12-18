@@ -13,8 +13,10 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/lothortech/f5-cert-push/gui/internal/notify"
 	"github.com/lothortech/f5-cert-push/gui/internal/runner"
 	"github.com/lothortech/f5-cert-push/gui/internal/users"
 )
@@ -30,7 +32,12 @@ type Server struct {
 	Hosts []string
 	// Secure marks the cookie Secure; set when the server is reached over HTTPS.
 	Secure bool
+	// Notify is the alert list and the channels; opened by New.
+	Notify *notify.Manager
 
+	bg       bgState
+	bgWG     sync.WaitGroup
+	jobWG    sync.WaitGroup
 	acc      *access
 	sessions *sessionStore
 	jobs     *jobStore
@@ -53,7 +60,11 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 	if err != nil {
 		return nil, err
 	}
-	s := &Server{Users: u, Runner: r, DataDir: dataDir, Hosts: hosts, Secure: secure,
+	nm, err := notify.Open(dataDir)
+	if err != nil {
+		return nil, err
+	}
+	s := &Server{Notify: nm, Users: u, Runner: r, DataDir: dataDir, Hosts: hosts, Secure: secure,
 		acc: &access{}, sessions: newSessionStore(), jobs: newJobStore(), plans: newPlanStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
 	funcs := template.FuncMap{
 		"join":        strings.Join,
@@ -88,7 +99,19 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 	return s, nil
 }
 
-func (s *Server) Close() { s.plans.closeAll(); s.audit.close() }
+// Close stops the background work and gives running jobs a few seconds to finish writing their results.
+func (s *Server) Close() {
+	s.bgWG.Wait()
+	done := make(chan struct{})
+	go func() { s.jobWG.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(10 * time.Second):
+	}
+	s.Notify.Close()
+	s.plans.closeAll()
+	s.audit.close()
+}
 
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -131,6 +154,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /settings", s.signedIn(s.needManager(s.getSettings)))
 	mux.HandleFunc("POST /settings", s.signedIn(s.needManager(s.postSettings)))
 	mux.HandleFunc("GET /audit", s.signedIn(s.needManager(s.getAudit)))
+	mux.HandleFunc("GET /notifications", s.signedIn(s.getNotifications))
+	mux.HandleFunc("POST /notifications/ack", s.signedIn(s.needRun(s.postNotifyAck)))
+	mux.HandleFunc("GET /notifications/settings", s.signedIn(s.needManager(s.getNotifySettings)))
+	mux.HandleFunc("POST /notifications/settings", s.signedIn(s.needManager(s.postNotifySettings)))
+	mux.HandleFunc("POST /notifications/test", s.signedIn(s.needManager(s.postNotifyTest)))
 	mux.HandleFunc("POST /confirm", s.signedIn(s.needRun(s.postConfirm)))
 	return s.gate(s.guard(mux))
 }
@@ -280,6 +308,9 @@ type page struct {
 	CSRF  string
 	Error string
 	Data  any
+	// Alerts counts what the banner shows (unacknowledged alerts), AlertSev the most serious of them.
+	Alerts   int
+	AlertSev string
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, status int, p page) {
@@ -287,6 +318,9 @@ func (s *Server) render(w http.ResponseWriter, name string, status int, p page) 
 	if !ok {
 		http.Error(w, "no such page", http.StatusInternalServerError)
 		return
+	}
+	if p.User != "" {
+		p.Alerts, p.AlertSev = s.Notify.Unacked()
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

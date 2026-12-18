@@ -15,6 +15,7 @@
   <nav>
     <a href="/">Dashboard</a>
     <a href="/discover">Discover</a>
+    <a href="/notifications">Notifications</a>
     {{if rolecan .Role}}<a href="/deploy">Deploy</a>
     <a href="/certs">Certificates</a>
     <a href="/backups">Backups</a>
@@ -32,7 +33,8 @@
   </form>
   {{end}}
 </header>
-<main>
+{{if .Alerts}}<div class="banner sev-{{.AlertSev}}" role="status"><a href="/notifications">{{.Alerts}} notification{{if ne .Alerts 1}}s{{end}} need{{if eq .Alerts 1}}s{{end}} attention</a></div>
+{{end}}<main>
 {{if .Error}}<p class="msg bad" role="alert">{{.Error}}</p>{{end}}
 {{template "content" .}}
 </main>

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/lothortech/f5-cert-push/gui/internal/notify"
 	"github.com/lothortech/f5-cert-push/gui/internal/runner"
 	"github.com/lothortech/f5-cert-push/gui/internal/users"
 )
@@ -44,6 +45,12 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 			reason = "account locked until " + le.Until.Format(time.RFC3339)
 		}
 		s.audit.log("login.failed", name, addr, reason)
+		if errors.As(err, &le) {
+			s.Notify.Raise(notify.Cond{Key: "sec:lockout:" + name + ":" + le.Until.UTC().Format(time.RFC3339), Kind: notify.KindSecurity, Severity: notify.High, OneShot: true,
+				Title:  "The account " + shortText(name, 64) + " is locked out",
+				Detail: "Too many failed sign-ins; locked until " + le.Until.UTC().Format(time.RFC3339) + ". Last attempt from " + addr + ".",
+				Hint:   "If this was not the owner, someone is guessing the password. A manager or admin can unlock the account on the Accounts page."})
+		}
 		fail(http.StatusUnauthorized, loginFailed)
 		return
 	}
@@ -53,6 +60,10 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 	s.audit.log("login.ok", lg.Account.Name, addr, "")
 	if lg.NewAddress {
 		s.audit.log("login.new-address", lg.Account.Name, addr, "the previous sign-in came from another address")
+		s.Notify.Raise(notify.Cond{Key: "sec:newaddr:" + lg.Account.Name + ":" + addr, Kind: notify.KindSecurity, Severity: notify.Info, OneShot: true,
+			Title:  shortText(lg.Account.Name, 64) + " signed in from a new address",
+			Detail: "Signed in from " + addr + "; the previous sign-in came from another address.",
+			Hint:   "If this was not them, change the password on the Accounts page and review the audit log."})
 	}
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

@@ -1,0 +1,43 @@
+{{define "content"}}
+<h1>Notification settings</h1>
+<p>The list in this interface is always on. The three channels below are optional and off until you switch them on. Secrets (the webhook address, the mail password) are kept in the data folder and are never shown again: leave a field empty to keep what is saved.</p>
+{{with .Data.Msg}}<p class="msg ok">{{.}}</p>{{end}}
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+<form method="post" action="/notifications/settings" class="card">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Rules</h2>
+  {{range .Data.Kinds}}<label><input type="checkbox" name="rule_{{.Kind}}" value="on"{{if .On}} checked{{end}}> {{.Label}}</label>{{end}}
+  <label>Warn when a certificate expires within <input name="expiry_days" value="{{.Data.C.ExpiryDays}}" size="4" inputmode="numeric"> days (0 = never)</label>
+  <label>Repeat a lasting condition every <input name="reminder_hours" value="{{.Data.C.ReminderHours}}" size="4" inputmode="numeric"> hours</label>
+  <label>Run the scheduled check every <input name="check_hours" value="{{.Data.C.CheckHours}}" size="4" inputmode="numeric"> hours (0 = off)</label>
+  <h2>Webhook</h2>
+  <label><input type="checkbox" name="webhook_on" value="on"{{if .Data.C.Webhook.Enabled}} checked{{end}}> Send alerts as a JSON POST (Slack, Teams and similar tools can receive it)</label>
+  <label>Address <input name="webhook_url" value="" size="50" placeholder="{{if .Data.C.WebhookSet}}saved (not shown){{else}}https://...{{end}}" autocomplete="off"></label>
+  {{if .Data.C.WebhookSet}}<label><input type="checkbox" name="webhook_clear" value="on"> Forget the saved address</label>{{end}}
+  <button type="submit" formaction="/notifications/test" name="channel" value="webhook">Save and send a test</button>
+  <input type="hidden" name="save" value="1">
+  {{with index .Data.Status "webhook"}}{{if not .When.IsZero}}<small>Last delivery {{stamp .When}}: {{if .Err}}<span class="st-FAILED">{{.Err}}</span>{{else}}ok{{end}}</small>{{end}}{{end}}
+  <h2>Syslog</h2>
+  <label><input type="checkbox" name="syslog_on" value="on"{{if .Data.C.Syslog.Enabled}} checked{{end}}> Send alerts to a syslog server</label>
+  <label>Protocol <select name="syslog_net"><option value="udp"{{if eq .Data.C.Syslog.Network "udp"}} selected{{end}}>UDP</option><option value="tcp"{{if eq .Data.C.Syslog.Network "tcp"}} selected{{end}}>TCP</option></select></label>
+  <label>Server (host:port) <input name="syslog_addr" value="{{.Data.C.Syslog.Addr}}"></label>
+  <button type="submit" formaction="/notifications/test" name="channel" value="syslog">Save and send a test</button>
+  {{with index .Data.Status "syslog"}}{{if not .When.IsZero}}<small>Last delivery {{stamp .When}}: {{if .Err}}<span class="st-FAILED">{{.Err}}</span>{{else}}ok{{end}}</small>{{end}}{{end}}
+  <h2>Email</h2>
+  <label><input type="checkbox" name="email_on" value="on"{{if .Data.C.Email.Enabled}} checked{{end}}> Send alerts by email (SMTP)</label>
+  <label>Server <input name="email_host" value="{{.Data.C.Email.Host}}"></label>
+  <label>Port <input name="email_port" value="{{.Data.C.Email.Port}}" size="5" inputmode="numeric"></label>
+  <label>Security <select name="email_sec">
+    <option value="starttls"{{if eq .Data.C.Email.Security "starttls"}} selected{{end}}>STARTTLS (usually port 587)</option>
+    <option value="tls"{{if eq .Data.C.Email.Security "tls"}} selected{{end}}>TLS from the start (usually port 465)</option>
+    <option value="none"{{if eq .Data.C.Email.Security "none"}} selected{{end}}>None (a relay on a trusted network)</option></select></label>
+  <label>Login (optional) <input name="email_user" value="{{.Data.C.Email.User}}" autocomplete="off"></label>
+  <label>Password <input type="password" name="email_pass" value="" placeholder="{{if .Data.C.PasswordSet}}saved (not shown){{end}}" autocomplete="new-password"></label>
+  {{if .Data.C.PasswordSet}}<label><input type="checkbox" name="email_pass_clear" value="on"> Forget the saved password</label>{{end}}
+  <label>From <input name="email_from" value="{{.Data.C.Email.From}}" placeholder="f5-cert-push@example.net"></label>
+  <label>To (one per line) <textarea name="email_to" rows="3">{{.Data.To}}</textarea></label>
+  <button type="submit" formaction="/notifications/test" name="channel" value="email">Save and send a test</button>
+  {{with index .Data.Status "email"}}{{if not .When.IsZero}}<small>Last delivery {{stamp .When}}: {{if .Err}}<span class="st-FAILED">{{.Err}}</span>{{else}}ok{{end}}</small>{{end}}{{end}}
+  <p><button type="submit">Save</button></p>
+</form>
+{{end}}

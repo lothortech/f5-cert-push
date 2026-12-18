@@ -138,3 +138,44 @@ sudo f5-cert-push-gui remote disable        # back to this machine only
   Everyone changes their own password from the link on their name (the current one is checked through the normal
   sign-in, so guessing it counts toward the lockout).
 - **Audit log** (manager): the newest events of `DATA/audit.log` with a text filter. Passwords are never logged.
+
+## Notifications
+
+The **Notifications** page lists what needs attention, and a banner on every page counts what nobody has
+acknowledged yet. What it watches:
+
+| Rule | Raised when | Source |
+|---|---|---|
+| Deployment | the latest deploy or rollback of a deployment on a BIG-IP ended FAILED, FAILED_CHANGED, ROLLED_BACK, CRITICAL (highest priority) or LOCKED | the tool's run records, so cron and certbot runs count too; scanned every 2 minutes |
+| Out of date | a BIG-IP does not serve the current certificate | the scheduled check |
+| Unreachable | a BIG-IP, or the check itself, could not be run | the scheduled check |
+| Not In Sync | a pair is not In Sync | the scheduled check |
+| Expiry | a certificate expires within 21 days (changeable), or its files cannot be read | `--validate`, run after every scheduled check |
+| Security | an account was locked out, or someone signed in from a new address | the sign-in page |
+
+**One condition is one alert.** It is sent once when it starts, repeated as a reminder every 24 hours while it lasts
+(changeable) and marked resolved when it clears. A reminder **replaces** the earlier entry (the history keeps it),
+so the list and the banner never pile up. The check itself runs every 12 hours (changeable, 0 = off): it only
+keeps alerts current, it never makes more of them. Acknowledging hides an alert from the banner; the alert stays
+listed until the condition clears. Security events leave the list when acknowledged.
+
+**Channels** (manager only, *Notifications > Rules and channels*): the list in the GUI is always on. A **webhook**
+(a JSON POST with a `text` field that Slack and Teams accept, plus `event`, `severity`, `title`, `detail`, `hint`,
+`since`, `host`), **syslog** (RFC 5424, UDP or TCP, facility local0) and **email** (SMTP with STARTTLS, TLS or none)
+are off until switched on, and each has a *Save and send a test* button. The webhook address and the mail password
+are kept in `notify.json` (0600) in the data folder and are never shown again; an empty field keeps what is saved.
+A mail login is only sent over STARTTLS or TLS. The webhook address is used as typed and redirects are not
+followed. Messages hold the deployment, the BIG-IP, what happened and what to do next, never keys or passwords.
+
+The alert list is `alerts.json` in the data folder. Not yet covered: an upload rejected by `f5-cert-install.sh`
+(a `FAILED` file) and a pair's sync state outside the check; the installer step that arranges access for the
+upload server comes with packaging.
+
+### Run records
+
+Failures of runs that **cron, certbot or root** started are found through the tool's run records
+(`<backup_dir_local>/_runs/`). Those files are mode 0600, and the backup folder is 0700, so a GUI service account
+other than root cannot read them. The Notifications page says so when it finds files it cannot read, and it never
+takes "nothing readable" to mean "all well": alerts are left as they are. Until the installer (milestone 8) sets
+this up, give the service account read access yourself, for example with a group or an ACL on `backup_dir_local`
+and `_runs`. Runs started from the GUI are written by the service account itself, so they are always readable.

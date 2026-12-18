@@ -59,6 +59,7 @@ type Job struct {
 	Err      string // the tool could not be run, or the request was refused
 
 	live *liveBuf
+	fin  chan struct{} // closed when the job and everything that follows from it is finished
 }
 
 // Title is a short description for the page.
@@ -134,9 +135,12 @@ func (s *Server) startJob(user, action string, p runner.Params, planID string) (
 	if err := s.Runner.Precheck(action, p); err != nil {
 		return nil, err
 	}
-	j := &Job{ID: randToken()[:16], Action: action, Params: p, User: user, PlanID: planID, Started: s.now().UTC(), live: &liveBuf{}}
+	j := &Job{ID: randToken()[:16], Action: action, Params: p, User: user, PlanID: planID, Started: s.now().UTC(), live: &liveBuf{}, fin: make(chan struct{})}
 	s.jobs.add(j)
+	s.jobWG.Add(1)
 	go func() {
+		defer s.jobWG.Done()
+		defer close(j.fin)
 		res, err := s.Runner.Run(context.Background(), action, p, j.live)
 		okRun := false
 		s.jobs.update(j.ID, func(j *Job) {
@@ -159,6 +163,12 @@ func (s *Server) startJob(user, action string, p runner.Params, planID string) (
 		if action == "check" {
 			if jj, ok := s.jobs.get(j.ID); ok {
 				s.saveLastCheck(&jj)
+				s.feedCheck(&jj)
+			}
+		}
+		if action == "validate" {
+			if jj, ok := s.jobs.get(j.ID); ok {
+				s.feedValidate(&jj)
 			}
 		}
 	}()

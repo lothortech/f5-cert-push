@@ -1,0 +1,33 @@
+{{define "content"}}
+<h1>Notifications</h1>
+<p><small>What needs attention. A condition is one entry however often it is seen; it is sent once, repeated as a reminder (which replaces this entry), and marked resolved when it clears.
+{{if .Data.Every}}The scheduled check runs every {{.Data.Every}} hours{{if not .Data.LastCheck.IsZero}} (last: {{stamp .Data.LastCheck}}){{end}}.{{else}}The scheduled check is off.{{end}}</small></p>
+{{if .Data.Unreadable}}<p class="msg warn">{{.Data.Unreadable}} run record(s) in the tool's records folder cannot be read by this service, so failures of runs started by cron, certbot or root are not seen here. Give the service account read access to that folder (see the GUI README, "Run records").</p>{{end}}
+{{if .Data.Active}}
+{{if rolecan .Role}}<form method="post" action="/notifications/ack"><input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="all" value="1"><button type="submit">Acknowledge everything</button></form>{{end}}
+<table>
+  <thead><tr><th>Severity</th><th>What</th><th>Since</th><th></th></tr></thead>
+  <tbody>
+  {{range .Data.Active}}
+  <tr{{if .Acked}} class="off"{{end}}>
+    <td class="sev-{{.Severity}}">{{.Severity}}</td>
+    <td><strong>{{.Title}}</strong><br>{{.Detail}}{{if .Hint}}<br><small>What to do: {{.Hint}}</small>{{end}}{{if .Reminders}}<br><small>reminded {{.Reminders}} time(s)</small>{{end}}</td>
+    <td>{{stamp .First}}</td>
+    <td>{{if .Acked}}<small>acknowledged by {{.AckedBy}}</small>{{else if rolecan $.Role}}
+      <form method="post" action="/notifications/ack"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><button type="submit">Acknowledge</button></form>{{end}}</td>
+  </tr>
+  {{end}}
+  </tbody>
+</table>
+{{else}}<p class="msg ok">Nothing needs attention.</p>{{end}}
+{{if rolemanager .Role}}<p><a href="/notifications/settings">Rules and channels (webhook, syslog, email)</a></p>{{end}}
+{{if .Data.History}}
+<section>
+  <h2>History</h2>
+  <table>
+    <thead><tr><th>Severity</th><th>What</th><th>Since</th><th>Ended</th></tr></thead>
+    <tbody>{{range .Data.History}}<tr><td class="sev-{{.Severity}}">{{.Severity}}</td><td>{{.Title}}</td><td>{{stamp .First}}</td><td>{{stamp .Resolved}}{{if .AckedBy}} <small>({{.AckedBy}})</small>{{end}}</td></tr>{{end}}</tbody>
+  </table>
+</section>
+{{end}}
+{{end}}
