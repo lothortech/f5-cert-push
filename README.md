@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 2.4.1 |
+| Version | 2.5.0 |
 | What it is | A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl (and, optionally, server-ssl) profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback |
 | Runs on | A Linux machine (see [System requirements](#system-requirements)); nothing is installed on the BIG-IP |
 | Works with | BIG-IP LTM: a standalone unit, or an active/standby HA pair (tested on 17.1.3.4) |
@@ -170,6 +170,21 @@ Other options: `--force` (redeploy even if current), `--fail-fast` (stop at the 
 With several deployments in one run the exit code is the most severe result: 5, then 3, then 1, 6, 4.
 A run stopped by a signal exits 130 unless a deployment had something worse to report.
 
+## Web interface (optional)
+
+`gui/` is a web interface for the same tool: a dashboard and read-only check, certificate upload and deploy (dry run,
+then confirm), backups and rollback, profile renaming, a configuration editor, an SSH key wizard, accounts and
+roles, an audit log, and notifications (a list, a banner, and optional webhook, syslog and email). It runs the
+scripts with a fixed list of actions; it does not replace them, and cron and certbot keep working without it.
+
+```
+sudo ./f5-cert-push-gui-install.sh --config /etc/f5-cert-push/f5-cert-push.conf
+```
+
+It listens on `127.0.0.1:9446` only until the manager enables remote access, which needs an allow-list and HTTPS.
+See [gui/README.md](gui/README.md) to install and operate it, and [gui/SECURITY.md](gui/SECURITY.md) for what it
+protects and what it does not (no second factor yet; read it before exposing it).
+
 ## Manually uploaded certificates
 
 If certificates are bought or issued elsewhere and **uploaded by a person** to the server, use
@@ -211,6 +226,7 @@ exits 4 when anything is out of date. See [docs/OPERATIONS.md](docs/OPERATIONS.m
 |---|---|
 | [docs/SCRIPTS.md](docs/SCRIPTS.md) | **Start here**: every script, when to use it, who runs it, and the step-by-step order for each way of working, with links into the other guides |
 | [docs/LAB.md](docs/LAB.md) | **Hands-on lab**: build a disposable lab on a lab BIG-IP or HA pair with [`lab/build-lab.sh`](lab/build-lab.sh), then set up and use the tool from scratch; remove it all with [`lab/remove-lab.sh`](lab/remove-lab.sh) |
+| [gui/README.md](gui/README.md) | The web interface: installing it, remote access, accounts, notifications, operating notes ([security review](gui/SECURITY.md)) |
 | [docs/USER-GUIDE.md](docs/USER-GUIDE.md) | **For the person running it by hand**: SSH key, sorting and saving the certificate files (`f5-cert-sort.sh`), a small configuration, renaming a profile, the renewal routine, rollback |
 | [docs/SETUP.md](docs/SETUP.md) | **A new server**: Linux server, staging folders, SSH key, BIG-IP prerequisites, first run, checklist |
 | [docs/MANUAL-UPLOAD.md](docs/MANUAL-UPLOAD.md) | Certificates uploaded by people: `f5-cert-install.sh`, setup, operator procedure, cron |

@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ver="0.1.0-dev" out="$here/dist" archs="amd64 arm64"
+ver="2.5.0" out="$here/dist" archs="amd64 arm64"
 while (($#)); do
   case "$1" in
     --version) ver="${2:?--version needs a value}"; shift 2 ;;
@@ -31,6 +31,6 @@ for a in $archs; do
   echo "building linux/$a ..." >&2
   GOOS=linux GOARCH="$a" go build -trimpath -ldflags "-s -w -X main.version=$ver" -o "$out/f5-cert-push-gui-linux-$a" .
 done
-(cd "$out" && sha256sum f5-cert-push-gui-linux-* > SHA256SUMS)
+(cd "$out" && sha256sum f5-cert-push-gui-linux-* > SHA256SUMS && cp SHA256SUMS SHA256SUMS-gui)   # SHA256SUMS-gui is the name used on a release
 echo "built version $ver into $out:" >&2
 cat "$out/SHA256SUMS" >&2

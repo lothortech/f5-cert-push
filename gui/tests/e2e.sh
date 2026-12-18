@@ -27,7 +27,7 @@ printf 'second\ncorrect long passphrase 77\n' | "$GUI" init --data "$DATA" 2>/de
 printf 'a viewer long passphrase 1\n' | "$GUI" user add watcher --role viewer --data "$DATA" 2>/dev/null && ok "user add (viewer)" || bad "user add"
 [[ "$(stat -c %a "$DATA/users.json")" == 600 ]] && ok "the accounts file is private (0600)" || bad "accounts file mode"
 grep -q 'argon2id' "$DATA/users.json" && ! grep -q 'passphrase' "$DATA/users.json" && ok "passwords are stored as argon2id hashes" || bad "password storage"
-"$GUI" serve --listen 0.0.0.0:9 --data "$DATA" --script "$TOOL" --config "$CONF" 2>&1 | grep -q 'only loopback' && ok "serve refuses a non-loopback address" || bad "serve accepted 0.0.0.0"
+"$GUI" serve --listen 0.0.0.0:9 --data "$DATA" --script "$TOOL" --config "$CONF" 2>&1 | grep -q 'not 0.0.0.0' && ok "serve refuses 0.0.0.0" || bad "serve accepted 0.0.0.0"
 
 "$GUI" serve --listen "127.0.0.1:${PORT}" --data "$DATA" --script "$TOOL" --config "$CONF" 2>"$T/server.log" &
 PID=$!

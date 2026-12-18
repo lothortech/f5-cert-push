@@ -150,9 +150,11 @@ elif [[ -f "$here/$asset" && -f "$here/SHA256SUMS.gui" ]]; then
 else
   info "downloading $asset from $url"
   if command -v curl >/dev/null; then
-    for f in "$asset" SHA256SUMS; do curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$f" "$url/$f" || die "could not download $url/$f"; done
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$asset" "$url/$asset" || die "could not download $url/$asset"
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/SHA256SUMS" "$url/SHA256SUMS-gui" || die "could not download $url/SHA256SUMS-gui"
   elif command -v wget >/dev/null; then
-    for f in "$asset" SHA256SUMS; do wget -q --secure-protocol=TLSv1_2 -O "$tmp/$f" "$url/$f" || die "could not download $url/$f"; done
+    wget -q --secure-protocol=TLSv1_2 -O "$tmp/$asset" "$url/$asset" || die "could not download $url/$asset"
+    wget -q --secure-protocol=TLSv1_2 -O "$tmp/SHA256SUMS" "$url/SHA256SUMS-gui" || die "could not download $url/SHA256SUMS-gui"
   else die "neither curl nor wget is installed: copy the files here and use --from DIR"; fi
 fi
 # only the line for this program is checked, and it must exist
@@ -206,7 +208,12 @@ for p in "${!rw[@]}"; do
   [[ "$p" == "$data" || "$p" == "${cfg_folder:-/nonexistent}" ]] && continue
   keep=0; for e in ${rw_extra[@]+"${rw_extra[@]}"}; do [[ "$e" == "$p" ]] && keep=1; done
   ((keep)) && continue
-  if forbidden_tree "$p" || [[ "$p" == /var ]]; then
+  # the path must be what it says it is (no link anywhere in it) and outside the system trees
+  real="$(realpath -m -- "$p" 2>/dev/null || true)"
+  if [[ "$real" != "$p" ]]; then
+    warn "not giving the service write access to $p (the configuration names it, and it goes through a link to ${real:-somewhere unknown}); add it with --rw if you really want that"
+    unset 'rw[$p]'
+  elif forbidden_tree "$p" || [[ "$p" == /var ]]; then
     warn "not giving the service write access to $p (the configuration names it, and it is inside a system folder); add it with --rw $p if you really want that"
     unset 'rw[$p]'
   fi
@@ -324,10 +331,18 @@ if [[ -n "$grant_backups" ]]; then
   [[ "$real" == "$bdir" && ! -L "$bdir" && -d "$bdir" ]] || die "--grant-backups: $bdir must be a real folder, not a link (it resolves to $real)"
   [[ "$(stat -c %u "$bdir")" == 0 ]] || die "--grant-backups: $bdir is not owned by root"
   forbidden_tree "$real" && die "--grant-backups: $real is inside a system folder"
-  # -P: never follow a link found inside the folder
-  setfacl -P -R -m "u:$svc_user:rwX" "$bdir"
-  setfacl -P -R -d -m "u:$svc_user:rwX" "$bdir"
-  info "gave $svc_user access to $bdir (existing files, and files that root, cron and certbot create there later)"
+  # root changes only the folder itself (and what the tool made in it as root), never a walk through everything in it:
+  # the service can write there, so a tree walk could be steered with links. -P: never follow a link.
+  setfacl -P -m "u:$svc_user:rwX" "$bdir"
+  setfacl -P -d -m "u:$svc_user:rwX" "$bdir"
+  runs="$bdir/_runs"
+  if [[ -d "$runs" && ! -L "$runs" && "$(stat -c %u "$runs")" == 0 ]]; then
+    setfacl -P -m "u:$svc_user:rX" "$runs"
+    setfacl -P -d -m "u:$svc_user:rX" "$runs"
+    # existing records: plain files root made, with one name
+    find "$runs" -maxdepth 1 -type f -user root -links 1 -name '*.json' -exec setfacl -P -m "u:$svc_user:r" {} +
+  fi
+  info "gave $svc_user access to $bdir (the folder itself, the run records in it, and what root, cron and certbot create there later; older backup folders keep their own access)"
   echo "    note: the tool writes run records mode 0600, which an ACL cannot open up. Put   run_record_mode = 0640   in [defaults] of $config so records written by root, cron and certbot can be read." >&2
 fi
 echo "    note: runs started by cron or certbot (root) and by the GUI (the service account) use different lock folders unless the configuration sets 'lock_dir' to one folder both may write." >&2
