@@ -5,6 +5,12 @@
 - New (in development, not part of any release): **`gui/`**, a web front end written in Go that runs
   `f5-cert-push.sh` through `--json`. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
   dashboard, a read-only check and discovery. Loopback only for now. See `gui/README.md`.
+- GUI milestone 8: `f5-cert-push-gui-install.sh` (verifies the program's SHA-256 before running it, makes the service
+  account and a hardened systemd service, upgrades in place with a roll-back, `--uninstall`), `gui/build.sh` (static
+  Linux amd64 and arm64 programs with `SHA256SUMS`), log rotation for the audit log, and `gui/SECURITY.md`, a
+  security review of the interface. New tool setting **`run_record_mode`** (`0600` default, `0640` or `0644`) so the
+  web interface's account can read run records that cron or certbot write as root. `init`, `passwd` and `user`
+  run as root now leave `users.json` readable by the service account.
 - GUI milestone 7: notifications. A list of what needs attention (failed, rolled-back or CRITICAL deployments,
   out-of-date or unreachable BIG-IPs, a pair not In Sync, a certificate within 21 days of expiry, a lockout or a
   sign-in from a new address) with a banner on every page, a scheduled check (every 12 hours), one alert per

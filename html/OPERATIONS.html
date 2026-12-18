@@ -608,7 +608,7 @@ the same fields as the <code>--json</code> document without the action data, plu
 value of the environment variable <code>F5_CERT_PUSH_TRIGGER</code> if it is set (the certbot hook can set
 <code>F5_CERT_PUSH_TRIGGER=certbot</code>), otherwise <code>lineage</code> when <code>--lineage</code> was used, otherwise <code>cli</code>. This is how a
 failed renewal from cron or certbot can be found afterwards: <code>ls -t /var/backups/f5-cert-push/_runs | head</code>.
-The newest <code>run_records</code> (default 500, <code>0</code> turns them off) are kept. Writing a record never changes the exit
+The newest <code>run_records</code> (default 500, <code>0</code> turns them off) are kept. They are mode 0600 unless <code>run_record_mode</code> is <code>0640</code> or <code>0644</code> (see <a href="CONFIGURATION.html">Configuration</a>). Writing a record never changes the exit
 code; if the directory cannot be written, no record is made.</p>
 <hr />
 <h2 id="8-troubleshooting">8. Troubleshooting</h2>

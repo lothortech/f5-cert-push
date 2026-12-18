@@ -275,11 +275,11 @@ func capActive(l []Alert) []Alert {
 }
 
 // Ack acknowledges one alert; an event leaves the list, a condition stays until it clears.
-func (m *Manager) Ack(id, user string) bool {
+func (m *Manager) Ack(id, user string, sec bool) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for i, a := range m.st.Active {
-		if a.ID != id {
+		if a.ID != id || !visible(a, sec) {
 			continue
 		}
 		if a.Acked {
@@ -299,13 +299,13 @@ func (m *Manager) Ack(id, user string) bool {
 }
 
 // AckAll acknowledges everything that is listed and returns how many it changed.
-func (m *Manager) AckAll(user string) int {
+func (m *Manager) AckAll(user string, sec bool) int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n := 0
 	var keep []Alert
 	for _, a := range m.st.Active {
-		if a.Acked {
+		if a.Acked || !visible(a, sec) {
 			keep = append(keep, a)
 			continue
 		}
@@ -324,8 +324,17 @@ func (m *Manager) AckAll(user string) int {
 	return n
 }
 
-func sorted(l []Alert) []Alert {
-	out := append([]Alert(nil), l...)
+// visible: security events (lockouts, sign-in addresses) are for the roles that manage accounts; the others
+// neither see them nor count them in the banner.
+func visible(a Alert, sec bool) bool { return sec || a.Kind != KindSecurity }
+
+func sorted(l []Alert, sec bool) []Alert {
+	var out []Alert
+	for _, a := range l {
+		if visible(a, sec) {
+			out = append(out, a)
+		}
+	}
 	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].Acked != out[j].Acked {
 			return !out[i].Acked
@@ -339,31 +348,33 @@ func sorted(l []Alert) []Alert {
 }
 
 // Active is the list: unacknowledged first, most serious first.
-func (m *Manager) Active() []Alert {
+func (m *Manager) Active(sec bool) []Alert {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return sorted(m.st.Active)
+	return sorted(m.st.Active, sec)
 }
 
 // History is what was resolved or replaced, newest first.
-func (m *Manager) History(n int) []Alert {
+func (m *Manager) History(n int, sec bool) []Alert {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	h := m.st.History
 	out := make([]Alert, 0, n)
 	for i := len(h) - 1; i >= 0 && len(out) < n; i-- {
-		out = append(out, h[i])
+		if visible(h[i], sec) {
+			out = append(out, h[i])
+		}
 	}
 	return out
 }
 
 // Unacked counts what the banner shows, and the most serious severity among it.
-func (m *Manager) Unacked() (int, string) {
+func (m *Manager) Unacked(sec bool) (int, string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	n, worst := 0, ""
 	for _, a := range m.st.Active {
-		if a.Acked {
+		if a.Acked || !visible(a, sec) {
 			continue
 		}
 		n++

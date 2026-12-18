@@ -19,19 +19,20 @@ type notifyView struct {
 }
 
 func (s *Server) getNotifications(w http.ResponseWriter, r *http.Request, ss *session) {
+	sec := ss.Role.CanManageUsers()
 	bad, scan, chk := s.bg.get()
-	v := notifyView{Active: s.Notify.Active(), History: s.Notify.History(30), Unreadable: bad, LastScan: scan, LastCheck: chk,
+	v := notifyView{Active: s.Notify.Active(sec), History: s.Notify.History(30, sec), Unreadable: bad, LastScan: scan, LastCheck: chk,
 		Every: s.Notify.Config().CheckHours}
 	s.render(w, "notifications", http.StatusOK, s.pageFor(ss, "Notifications", v))
 }
 
 func (s *Server) postNotifyAck(w http.ResponseWriter, r *http.Request, ss *session) {
 	if id := r.PostForm.Get("id"); id != "" {
-		if s.Notify.Ack(id, ss.User) {
+		if s.Notify.Ack(id, ss.User, ss.Role.CanManageUsers()) {
 			s.audit.log("notify.ack", ss.User, clientAddr(r), id)
 		}
 	} else if r.PostForm.Get("all") == "1" {
-		n := s.Notify.AckAll(ss.User)
+		n := s.Notify.AckAll(ss.User, ss.Role.CanManageUsers())
 		s.audit.log("notify.ack", ss.User, clientAddr(r), "all ("+strconv.Itoa(n)+")")
 	}
 	http.Redirect(w, r, "/notifications", http.StatusSeeOther)

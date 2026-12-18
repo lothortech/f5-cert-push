@@ -3,10 +3,37 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: milestone M5 of 8.** Working now: accounts and sign-in, the dashboard, a read-only check of every
-deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run), backups and rollback,
-renaming a profile, editing the configuration, and the SSH key wizard. Not yet: remote access (HTTPS and an
-address allow-list), user management in the browser, and notifications. Until remote access exists the server only listens on a loopback address.
+**Status: all eight milestones are built (unreleased).** Working now: accounts and sign-in, the dashboard, a
+read-only check of every deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run),
+backups and rollback, renaming a profile, editing the configuration, the SSH key wizard, remote access with
+HTTPS and an allow-list, accounts and settings in the browser, an audit log, notifications, and an installer. See
+[`SECURITY.md`](SECURITY.md) for what it protects and what it does not.
+
+## Install (Linux, systemd)
+
+```
+sudo ./f5-cert-push-gui-install.sh --config /etc/f5-cert-push/f5-cert-push.conf
+```
+
+No Go, Node, Python or database is needed on the server; it uses `ssh`, `openssl` and `systemd`, which the tool
+needs anyway. The script (run as root):
+
+1. picks the program for this machine (x86-64 or arm64) from `--from DIR`, `dist/` next to the script, or the latest
+   release (`--url`), and **checks its SHA-256 against `SHA256SUMS` before running it**; a mismatch installs nothing;
+2. creates the service account `f5gui` (no login) and the data folder `/var/lib/f5-cert-push-gui` (0700);
+3. installs `/usr/local/bin/f5-cert-push-gui` and a hardened `f5-cert-push-gui.service`, whose write list is the
+   data folder, the configuration's folder, `backup_dir_local` and the folders of the certificate files it finds in
+   the configuration (add more with `--rw PATH`);
+4. starts it on `127.0.0.1:9446` and, at a console, runs `init` to make the manager account.
+
+Re-running it **upgrades**: the data folder and the accounts stay, and if the new program does not stay up the
+previous one is put back. `--uninstall` removes the service and program (`--purge` also the data and the account).
+Keep the configuration in its own folder such as `/etc/f5-cert-push/` (not directly in `/etc`: the service may not
+write `/etc`, so the web editor could not save it). The installer reports what the service account cannot read
+(the tool, the configuration, the SSH key).
+
+Build the programs yourself with `gui/build.sh [--version V]` (needs Go; writes `gui/dist/` with the two
+programs and `SHA256SUMS`). `gui/tests/install-test.sh` tests the installer without root (`--stage`).
 
 ## Build and test (needs Go 1.27)
 
@@ -110,6 +137,17 @@ access to the configuration's *folder* (the new file is renamed into place); the
 The one script the pages use is `static/app.js` (the copy buttons); the content security policy allows scripts
 from this server only.
 
+## Operating notes
+
+- **Back up** the data folder (`/var/lib/f5-cert-push-gui`): it holds the accounts, settings, alert list and the
+  HTTPS certificate. Losing it loses the accounts, not the tool or its configuration. Restore it with the service
+  stopped, the same owner and mode 0700.
+- **Logs:** the audit log is `audit.log` in the data folder, rotated weekly (26 kept) by `/etc/logrotate.d/f5-cert-push-gui`;
+  the service's own messages are in `journalctl -u f5-cert-push-gui`.
+- **Locks:** set `lock_dir` in the tool's configuration to a folder both root (cron, certbot) and the service
+  account may write, so a command-line run and a GUI run cannot overlap.
+- **Forgotten password:** `sudo f5-cert-push-gui passwd NAME`; a locked account: `sudo f5-cert-push-gui user unlock NAME`.
+
 ## Remote access, accounts and the audit log
 
 Out of the box the program listens on `127.0.0.1:9446` over plain HTTP and nothing else can reach it. To reach it
@@ -176,6 +214,6 @@ upload server comes with packaging.
 Failures of runs that **cron, certbot or root** started are found through the tool's run records
 (`<backup_dir_local>/_runs/`). Those files are mode 0600, and the backup folder is 0700, so a GUI service account
 other than root cannot read them. The Notifications page says so when it finds files it cannot read, and it never
-takes "nothing readable" to mean "all well": alerts are left as they are. Until the installer (milestone 8) sets
-this up, give the service account read access yourself, for example with a group or an ACL on `backup_dir_local`
-and `_runs`. Runs started from the GUI are written by the service account itself, so they are always readable.
+takes "nothing readable" to mean "all well": alerts are left as they are. Two settings fix it: put `run_record_mode = 0640` in `[defaults]` of the tool's configuration (the records are then
+group-readable), and give the service account access to the backup folder: `f5-cert-push-gui-install.sh
+--grant-backups` does it with a POSIX ACL (needs `setfacl`), or use a group of your own. Runs started from the GUI are written by the service account itself, so they are always readable.

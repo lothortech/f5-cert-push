@@ -233,6 +233,7 @@ trap 'on_signal HUP' HUP
 declare -A BUILTIN=(
   [keep]=4
   [run_records]=500
+  [run_record_mode]=0600
   [backup_dir_local]=/var/backups/f5-cert-push
   [backup_dir_remote]=/shared/cert-backups
   [strict_host_key_checking]=yes
@@ -337,7 +338,7 @@ key_allowed() {   # key_allowed TYPE KEY
   case "$1" in
     defaults)
       case "$2" in
-        keep|run_records|backup_dir_local|backup_dir_remote|strict_host_key_checking|known_hosts_file|connect_timeout|remote_timeout|remote_lock_stale_minutes|connection_reuse|log_file|lock_dir|min_days_valid|auto_rollback|verify_unreachable|verify_from|chain_check|fixed_names|allow_standby|sync|sync_timeout) return 0 ;;
+        keep|run_records|run_record_mode|backup_dir_local|backup_dir_remote|strict_host_key_checking|known_hosts_file|connect_timeout|remote_timeout|remote_lock_stale_minutes|connection_reuse|log_file|lock_dir|min_days_valid|auto_rollback|verify_unreachable|verify_from|chain_check|fixed_names|allow_standby|sync|sync_timeout) return 0 ;;
       esac ;;
     f5)
       case "$2" in
@@ -500,6 +501,8 @@ check_value() {   # check_value KEY VALUE
       is_path "$val" || { echo "'${key}' must be an absolute path using only letters, digits and . _ / + @ = , : ~ - (no spaces, no '..')"; return 1; } ;;
     strict_host_key_checking)
       [[ "$val" == yes || "$val" == accept-new ]] || { echo "'strict_host_key_checking' must be yes or accept-new"; return 1; } ;;
+    run_record_mode)
+      [[ "$val" == 0600 || "$val" == 0640 || "$val" == 0644 ]] || { echo "'run_record_mode' must be 0600, 0640 or 0644"; return 1; } ;;
     keep|min_days_valid|run_records)
       is_uint "$val" || { echo "'${key}' must be a non-negative whole number"; return 1; } ;;
     connect_timeout|remote_timeout|remote_lock_stale_minutes|sync_timeout)
@@ -559,7 +562,7 @@ validate_config() {
                backup_dir_remote backup_dir_local log_file lock_dir le_dir cert key chain fullchain \
                object_prefix keep min_days_valid connect_timeout remote_timeout remote_lock_stale_minutes connection_reuse auto_rollback \
                verify_unreachable chain_check fixed_names allow_standby verify_from env enabled \
-               sync sync_group sync_timeout; do
+               sync sync_group sync_timeout run_record_mode; do
       val="${CFG[$s|$key]-}"
       [[ -n "$val" ]] || continue
       # 'cert' is a file path in [cert:*] but a section name in [deploy:*].
@@ -4666,6 +4669,9 @@ run_record_write() {   # run_record_write RC STARTED FINISHED
       "$(jq_s "${CONFIG_FILE:-}")" "$(jq_s "$2")" "$(jq_s "$3")" "$(jq_n "$(( $(date +%s) - RUN_START_EPOCH ))")" "$(json_selection)" "$rc" "$(jq_s "$(json_status "$rc")")" \
       "$(json_results)" "$(jq_arr ${MSG_ERRORS[@]+"${MSG_ERRORS[@]}"})" "$(jq_arr ${MSG_WARNINGS[@]+"${MSG_WARNINGS[@]}"})"
   } >"$tmp" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 0; }
+  # 0640 or 0644 lets another account (the web interface's) read records that cron or certbot write as root
+  local mode; mode="$(eff run_record_mode 2>/dev/null)" || mode=0600
+  [[ "$mode" == 0640 || "$mode" == 0644 ]] && chmod "$mode" "$tmp" 2>/dev/null
   mv -f -- "$tmp" "$f" 2>/dev/null || { rm -f -- "$tmp" 2>/dev/null; return 0; }
   # keep the newest $keep records (the names sort by start time)
   local -a all=()

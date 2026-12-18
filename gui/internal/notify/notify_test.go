@@ -62,8 +62,8 @@ func TestOneConditionIsOneAlert(t *testing.T) {
 		*now = now.Add(3 * time.Hour)
 	}
 	m.Close()
-	if len(m.Active()) != 1 {
-		t.Fatalf("active = %d", len(m.Active()))
+	if len(m.Active(true)) != 1 {
+		t.Fatalf("active = %d", len(m.Active(true)))
 	}
 	eq(t, sk.events(), []string{"new:a"}) // 12 hours in: no reminder yet
 }
@@ -71,23 +71,23 @@ func TestOneConditionIsOneAlert(t *testing.T) {
 func TestReminderReplacesThePreviousAlert(t *testing.T) {
 	m, sk, now := newMgr(t)
 	m.Update("check", []Cond{cond("a")})
-	first := m.Active()[0]
+	first := m.Active(true)[0]
 	*now = now.Add(25 * time.Hour)
 	m.Update("check", []Cond{cond("a")})
 	m.Close()
-	act := m.Active()
+	act := m.Active(true)
 	if len(act) != 1 || act[0].ID == first.ID || act[0].Acked || act[0].Reminders != 1 {
 		t.Fatalf("active after the reminder: %+v", act)
 	}
 	if !act[0].First.Equal(first.First) {
 		t.Fatalf("the condition's start moved: %v", act[0].First)
 	}
-	h := m.History(10)
+	h := m.History(10, true)
 	if len(h) != 1 || h[0].ID != first.ID || !h[0].Acked || h[0].AckedBy == "" {
 		t.Fatalf("the replaced alert should be in the history and acknowledged: %+v", h)
 	}
 	eq(t, sk.events(), []string{"new:a", "reminder:a"})
-	if n, _ := m.Unacked(); n != 1 {
+	if n, _ := m.Unacked(true); n != 1 {
 		t.Fatalf("the banner counts %d", n)
 	}
 }
@@ -98,8 +98,8 @@ func TestResolvedWhenItClears(t *testing.T) {
 	*now = now.Add(time.Hour)
 	m.Update("check", []Cond{cond("b")})
 	m.Close()
-	if len(m.Active()) != 1 || m.Active()[0].Key != "b" {
-		t.Fatalf("active: %+v", m.Active())
+	if len(m.Active(true)) != 1 || m.Active(true)[0].Key != "b" {
+		t.Fatalf("active: %+v", m.Active(true))
 	}
 	got := sk.events()
 	if len(got) != 3 || got[2] != "resolved:a" {
@@ -113,7 +113,7 @@ func TestScopesAreIndependent(t *testing.T) {
 	m.Update("runs", []Cond{cond("r")})
 	m.Update("runs", nil) // a clean scan of the run records must not clear the check's alert
 	m.Close()
-	if a := m.Active(); len(a) != 1 || a[0].Key != "a" {
+	if a := m.Active(true); len(a) != 1 || a[0].Key != "a" {
 		t.Fatalf("active: %+v", a)
 	}
 }
@@ -121,16 +121,16 @@ func TestScopesAreIndependent(t *testing.T) {
 func TestAcknowledgedConditionStaysUntilItClears(t *testing.T) {
 	m, sk, _ := newMgr(t)
 	m.Update("check", []Cond{cond("a")})
-	id := m.Active()[0].ID
-	if !m.Ack(id, "bob") {
+	id := m.Active(true)[0].ID
+	if !m.Ack(id, "bob", true) {
 		t.Fatal("ack failed")
 	}
-	if n, _ := m.Unacked(); n != 0 {
+	if n, _ := m.Unacked(true); n != 0 {
 		t.Fatalf("banner after ack: %d", n)
 	}
 	m.Update("check", []Cond{cond("a")}) // seen again: still one alert, not sent again
 	m.Close()
-	if a := m.Active(); len(a) != 1 || !a[0].Acked || a[0].AckedBy != "bob" {
+	if a := m.Active(true); len(a) != 1 || !a[0].Acked || a[0].AckedBy != "bob" {
 		t.Fatalf("active: %+v", a)
 	}
 	eq(t, sk.events(), []string{"new:a"})
@@ -144,13 +144,13 @@ func TestEventsAreSentOnceAndLeaveOnAck(t *testing.T) {
 	*now = now.Add(48 * time.Hour)
 	m.Update("check", nil) // a scan never clears an event
 	m.Close()
-	if a := m.Active(); len(a) != 1 || !a[0].OneShot {
+	if a := m.Active(true); len(a) != 1 || !a[0].OneShot {
 		t.Fatalf("active: %+v", a)
 	}
 	eq(t, sk.events(), []string{"new:sec:lock:bob"}) // no reminder for an event
-	m.Ack(m.Active()[0].ID, "bob")
-	if len(m.Active()) != 0 || len(m.History(5)) != 1 {
-		t.Fatalf("after ack: active %d, history %d", len(m.Active()), len(m.History(5)))
+	m.Ack(m.Active(true)[0].ID, "bob", true)
+	if len(m.Active(true)) != 0 || len(m.History(5, true)) != 1 {
+		t.Fatalf("after ack: active %d, history %d", len(m.Active(true)), len(m.History(5, true)))
 	}
 }
 
@@ -163,8 +163,8 @@ func TestRulesCanBeSwitchedOff(t *testing.T) {
 	}
 	m.Update("check", []Cond{cond("a")})
 	m.Close()
-	if len(m.Active()) != 0 || len(sk.events()) != 0 {
-		t.Fatalf("a switched-off rule raised %v", m.Active())
+	if len(m.Active(true)) != 0 || len(sk.events()) != 0 {
+		t.Fatalf("a switched-off rule raised %v", m.Active(true))
 	}
 }
 
@@ -180,7 +180,7 @@ func TestPersistedAndPrivate(t *testing.T) {
 	}
 	m.Close()
 	m2, _ := Open(dir)
-	if len(m2.Active()) != 1 || m2.Config().Webhook.URL == "" {
+	if len(m2.Active(true)) != 1 || m2.Config().Webhook.URL == "" {
 		t.Fatal("a restart lost the alerts or the settings")
 	}
 	if r := m2.Config().Redact(); r.Webhook.URL != "" || !r.WebhookSet {
@@ -428,4 +428,38 @@ func TestMessagesArriveInOrder(t *testing.T) {
 	m.Update("check", nil)
 	m.Close()
 	eq(t, sk.events(), []string{"new:a", "resolved:a"})
+}
+
+func TestSecurityEventsAreOnlyForTheAccountRoles(t *testing.T) {
+	m, _, _ := newMgr(t)
+	m.Raise(Cond{Key: "sec:lock:bob", Kind: KindSecurity, Severity: High, Title: "locked", Detail: "from 203.0.113.9", OneShot: true})
+	m.Update("check", []Cond{cond("a")})
+	m.Close()
+	if a := m.Active(false); len(a) != 1 || a[0].Kind == KindSecurity {
+		t.Fatalf("a plain user sees %+v", a)
+	}
+	if n, _ := m.Unacked(false); n != 1 {
+		t.Fatalf("the banner counts %d for a plain user", n)
+	}
+	if n, _ := m.Unacked(true); n != 2 {
+		t.Fatalf("the banner counts %d for an account manager", n)
+	}
+	var sec Alert
+	for _, a := range m.Active(true) {
+		if a.Kind == KindSecurity {
+			sec = a
+		}
+	}
+	if m.Ack(sec.ID, "usr", false) {
+		t.Fatal("a plain user acknowledged a security event by its id")
+	}
+	if m.AckAll("usr", false) != 1 {
+		t.Fatal("acknowledge-all by a plain user should change only what they see")
+	}
+	if n, _ := m.Unacked(true); n != 1 {
+		t.Fatalf("the security event was acknowledged by someone who cannot see it (%d left)", n)
+	}
+	if !m.Ack(sec.ID, "adm", true) || len(m.History(5, false)) != 0 || len(m.History(5, true)) != 1 {
+		t.Fatal("an account manager could not acknowledge it, or the history leaks")
+	}
 }

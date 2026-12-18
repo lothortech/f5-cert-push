@@ -320,7 +320,7 @@ func (s *Server) render(w http.ResponseWriter, name string, status int, p page) 
 		return
 	}
 	if p.User != "" {
-		p.Alerts, p.AlertSev = s.Notify.Unacked()
+		p.Alerts, p.AlertSev = s.Notify.Unacked(p.Role.CanManageUsers())
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

@@ -27,9 +27,10 @@ import (
 	"github.com/lothortech/f5-cert-push/gui/internal/web"
 )
 
-const version = "0.1.0-dev"
+// version is set at build time (gui/build.sh: -ldflags "-X main.version=...").
+var version = "0.1.0-dev"
 
-const usage = `f5-cert-push-gui ` + version + `
+var usage = `f5-cert-push-gui ` + version + `
 
   serve                     run the web interface
   init                      create the manager account (the first one; console only)
@@ -178,6 +179,8 @@ func cmdInit(args []string) error {
 	if err != nil {
 		return err
 	}
+	// run as root (sudo), these commands write users.json; it must end up readable by the service account
+	defer handOver(filepath.Join(dataDir(*data), "users.json"), dataDir(*data))
 	if st.Count() > 0 {
 		return errors.New("accounts already exist; use 'user add' and 'passwd'")
 	}
@@ -210,6 +213,8 @@ func cmdPasswd(args []string) error {
 	if err != nil {
 		return err
 	}
+	// run as root (sudo), these commands write users.json; it must end up readable by the service account
+	defer handOver(filepath.Join(dataDir(*data), "users.json"), dataDir(*data))
 	if _, ok := st.Get(pos[0]); !ok {
 		return users.ErrNoUser
 	}
@@ -240,6 +245,8 @@ func cmdUser(args []string) error {
 	if err != nil {
 		return err
 	}
+	// run as root (sudo), these commands write users.json; it must end up readable by the service account
+	defer handOver(filepath.Join(dataDir(*data), "users.json"), dataDir(*data))
 	need := func(n int) error {
 		if len(pos) != n {
 			return fmt.Errorf("usage: user %s ...", sub)

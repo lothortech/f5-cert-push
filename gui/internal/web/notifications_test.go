@@ -28,7 +28,7 @@ func TestManualCheckRaisesAnAlertAndTheBanner(t *testing.T) {
 	if r.StatusCode != 303 {
 		t.Fatalf("check: %d", r.StatusCode)
 	}
-	waitFor(t, func() bool { n, _ := e.srv.Notify.Unacked(); return n == 1 })
+	waitFor(t, func() bool { n, _ := e.srv.Notify.Unacked(true); return n == 1 })
 	b := body(mustGet(t, c, e.ts.URL+"/notifications"))
 	for _, want := range []string{"d is out of date on f5a", "What to do", "Acknowledge"} {
 		if !strings.Contains(b, want) {
@@ -38,11 +38,11 @@ func TestManualCheckRaisesAnAlertAndTheBanner(t *testing.T) {
 	if d := body(mustGet(t, c, e.ts.URL+"/")); !strings.Contains(d, `class="banner sev-warn"`) || !strings.Contains(d, "1 notification needs attention") {
 		t.Errorf("banner missing on the dashboard")
 	}
-	id := e.srv.Notify.Active()[0].ID
+	id := e.srv.Notify.Active(true)[0].ID
 	if r := e.post(t, c, "/notifications/ack", url.Values{"csrf": {tok}, "id": {id}}); r.StatusCode != 303 {
 		t.Fatalf("ack: %d", r.StatusCode)
 	}
-	if n, _ := e.srv.Notify.Unacked(); n != 0 {
+	if n, _ := e.srv.Notify.Unacked(true); n != 0 {
 		t.Errorf("still %d unacknowledged", n)
 	}
 	if d := body(mustGet(t, c, e.ts.URL+"/")); strings.Contains(d, `class="banner`) {
@@ -67,7 +67,7 @@ func TestViewerSeesButCannotAcknowledge(t *testing.T) {
 	if r := e.post(t, c, "/notifications/ack", url.Values{"csrf": {tok}, "all": {"1"}}); r.StatusCode != 403 {
 		t.Errorf("viewer ack: %d", r.StatusCode)
 	}
-	if n, _ := e.srv.Notify.Unacked(); n != 1 {
+	if n, _ := e.srv.Notify.Unacked(true); n != 1 {
 		t.Error("the viewer changed the list")
 	}
 }
@@ -79,19 +79,19 @@ func TestLockoutAndNewAddressBecomeEvents(t *testing.T) {
 		e.login(t, c, "mgr", "wrong password here")
 	}
 	var found bool
-	for _, a := range e.srv.Notify.Active() {
+	for _, a := range e.srv.Notify.Active(true) {
 		if a.Kind == notify.KindSecurity && strings.Contains(a.Title, "mgr is locked out") && a.OneShot {
 			found = true
 		}
 	}
 	if !found {
-		t.Fatalf("no lockout alert: %+v", e.srv.Notify.Active())
+		t.Fatalf("no lockout alert: %+v", e.srv.Notify.Active(true))
 	}
 	// an unknown name never makes an alert (nobody is locked)
 	for i := 0; i < 8; i++ {
 		e.login(t, client(t), "nobody-"+string(rune('a'+i)), "x")
 	}
-	for _, a := range e.srv.Notify.Active() {
+	for _, a := range e.srv.Notify.Active(true) {
 		if strings.Contains(a.Title, "nobody") {
 			t.Errorf("alert for an unknown user: %+v", a)
 		}
@@ -168,20 +168,20 @@ func TestRunRecordsRaiseAndClearDeploymentAlerts(t *testing.T) {
 	now := time.Now().UTC()
 	write("20261218T100000Z-1.json", "deploy", now.Add(-2*time.Hour).Format(time.RFC3339), "ROLLED_BACK")
 	e.srv.scanRuns(context.Background())
-	act := e.srv.Notify.Active()
+	act := e.srv.Notify.Active(true)
 	if len(act) != 1 || act[0].Key != "run:d@f5a" || act[0].Severity != notify.High || !strings.Contains(act[0].Detail, "certbot") {
 		t.Fatalf("after a failed deploy: %+v", act)
 	}
 	e.srv.scanRuns(context.Background()) // seen again: still one
-	if len(e.srv.Notify.Active()) != 1 {
+	if len(e.srv.Notify.Active(true)) != 1 {
 		t.Fatal("a second scan made a second alert")
 	}
 	write("20261218T110000Z-2.json", "deploy", now.Add(-time.Hour).Format(time.RFC3339), "UPDATED")
 	e.srv.scanRuns(context.Background())
-	if len(e.srv.Notify.Active()) != 0 {
-		t.Fatalf("a later success did not clear it: %+v", e.srv.Notify.Active())
+	if len(e.srv.Notify.Active(true)) != 0 {
+		t.Fatalf("a later success did not clear it: %+v", e.srv.Notify.Active(true))
 	}
-	if len(e.srv.Notify.History(5)) != 1 {
+	if len(e.srv.Notify.History(5, true)) != 1 {
 		t.Error("the resolved alert is not in the history")
 	}
 }
@@ -191,7 +191,7 @@ func TestScheduledCheckFeedsTheList(t *testing.T) {
 	if !e.srv.runScheduled(context.Background()) {
 		t.Fatal("the scheduled check did not run")
 	}
-	act := e.srv.Notify.Active()
+	act := e.srv.Notify.Active(true)
 	if len(act) != 1 || act[0].Key != "check:d@f5a:outdated" {
 		t.Fatalf("active: %+v", act)
 	}
@@ -212,4 +212,24 @@ func waitFor(t *testing.T, f func() bool) {
 		time.Sleep(100 * time.Millisecond)
 	}
 	t.Fatal("timed out waiting")
+}
+
+func TestSecurityAlertsStayWithTheAccountRoles(t *testing.T) {
+	e := setup(t)
+	e.srv.Notify.Raise(notify.Cond{Key: "sec:x", Kind: notify.KindSecurity, Severity: notify.High, OneShot: true,
+		Title: "The account bob is locked out", Detail: "Last attempt from 203.0.113.9"})
+	for _, who := range []struct {
+		n, pw string
+		sees  bool
+	}{{"usr", pwU, false}, {"view", pwV, false}, {"adm", pwA, true}, {"mgr", pwM, true}} {
+		c, _ := user(t, e, who.n, who.pw)
+		b := body(mustGet(t, c, e.ts.URL+"/notifications"))
+		if seen := strings.Contains(b, "203.0.113.9"); seen != who.sees {
+			t.Errorf("%s: sees the security alert = %v, want %v", who.n, seen, who.sees)
+		}
+		d := body(mustGet(t, c, e.ts.URL+"/"))
+		if banner := strings.Contains(d, `class="banner`); banner != who.sees {
+			t.Errorf("%s: banner = %v, want %v", who.n, banner, who.sees)
+		}
+	}
 }

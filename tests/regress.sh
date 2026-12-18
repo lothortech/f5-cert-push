@@ -1720,10 +1720,24 @@ j2_record() {
   [[ "$(stat -c %a "$f")" == 600 ]] || { echo "mode $(stat -c %a "$f")"; return 1; }
   for f in "$d/b/_runs/"*; do [[ "$f" == *.json ]] || { echo "temp files left"; return 1; }; done
   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["trigger"]=="certbot" and d["mode"]=="check" and d["status"]=="failed" and d["exit_code"]==1, d; assert len(d["results"])==2 and d["results"][1]["backup_set"]=="20260101-000000" and d["results"][1]["message"]=="two\nlines", d; assert d["errors"]==["boom \"x\""], d' "$f" || return 1
+  # run_record_mode = 0640 is honoured, and a bad value is refused (the parser keeps state between files, so it is reset)
+  reset_cfg() { CFG=(); F5S=(); CERTS=(); DEPLOYS=(); SECT_SEEN=(); MSG_ERRORS=(); MSG_WARNINGS=(); }
+  reset_cfg
+  printf '[defaults]\nbackup_dir_local = %s/m\nrun_record_mode = 0640\n[f5:a]\nhost = 192.0.2.1\n' "$d" > "$d/cm.conf"; chmod 600 "$d/cm.conf"
+  CONFIG_FILE="$d/cm.conf"; parse_config "$CONFIG_FILE"; validate_config
+  RUN_START_EPOCH=$(date +%s); run_record_write 0 a b
+  f="$(ls "$d/m/_runs/"*.json | tail -1)"
+  [[ "$(stat -c %a "$f")" == 640 ]] || { echo "run_record_mode 0640 gave mode $(stat -c %a "$f")"; return 1; }
+  reset_cfg
+  printf '[defaults]\nrun_record_mode = 0666\n[f5:a]\nhost = 192.0.2.1\n' > "$d/cb.conf"; chmod 600 "$d/cb.conf"
+  CONFIG_FILE="$d/cb.conf"; parse_config "$CONFIG_FILE"
+  validate_config >/dev/null 2>&1 || true
+  [[ "${MSG_ERRORS[*]}" == *"run_record_mode"* ]] || { echo "run_record_mode 0666 was accepted: ${MSG_ERRORS[*]:-no errors}"; return 1; }
+  reset_cfg
   # run_records = 0 turns it off
   rm -rf "$d/b"
   printf '[defaults]\nbackup_dir_local = %s/b\nrun_records = 0\n[f5:a]\nhost = 192.0.2.1\n' "$d" > "$d/c0.conf"; chmod 600 "$d/c0.conf"
-  CFG=(); CONFIG_FILE="$d/c0.conf"; parse_config "$CONFIG_FILE"; validate_config
+  CONFIG_FILE="$d/c0.conf"; parse_config "$CONFIG_FILE"; validate_config
   run_record_write 0 a b
   [[ ! -e "$d/b/_runs" ]]
 }

@@ -93,6 +93,12 @@ contain no <code>..</code> and no <code>//</code>.</p>
 <td>Directory <strong>on this host</strong> for the verified copy: <code>&lt;dir&gt;/&lt;f5 name&gt;/&lt;object_prefix&gt;/&lt;time&gt;/</code>. Created mode 0700. The run records (<code>run_records</code>) go in <code>&lt;dir&gt;/_runs/</code>.</td>
 </tr>
 <tr>
+<td><code>run_record_mode</code></td>
+<td><code>0600</code></td>
+<td></td>
+<td>File mode of the run records: <code>0600</code>, <code>0640</code> or <code>0644</code>. Set <code>0640</code> (with a group or an ACL on the folder) when another account, such as the web interface's service account, must read records that cron or certbot write as root.</td>
+</tr>
+<tr>
 <td><code>run_records</code></td>
 <td><code>500</code></td>
 <td></td>

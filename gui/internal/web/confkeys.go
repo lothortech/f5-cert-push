@@ -9,6 +9,7 @@ var keyHelp = map[string]string{
 	"defaults.backup_dir_remote":         "Folder on the BIG-IP for backups.",
 	"defaults.backup_dir_local":          "Folder on this server for the verified copy of every backup (also holds the run records).",
 	"defaults.run_records":               "How many run records to keep (0 = off).",
+	"defaults.run_record_mode":           "File mode of run records: 0600 (default), 0640 or 0644, so the web interface can read what cron or certbot wrote.",
 	"defaults.strict_host_key_checking":  "yes: the BIG-IP's SSH host key must already be known. accept-new: trust it the first time, then pin it.",
 	"defaults.known_hosts_file":          "Use this known_hosts file instead of the default.",
 	"defaults.connect_timeout":           "Seconds to wait for the SSH connection.",

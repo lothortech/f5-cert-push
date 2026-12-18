@@ -86,6 +86,8 @@ The configuration editor is covered by `gui/internal/conf` (round trip is byte-e
 restore, stale pages, unwritable folder); `e2e.sh` also saves a change and refuses a bad one through the real tool's
 `--validate`, on a copy of the configuration.
 
+The installer is tested by `gui/tests/install-test.sh` (33 checks in `--stage` mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps `.prev` and the data, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with `--purge`. `run_record_mode` has its own case in `tests/regress.sh`.
+
 Notifications are covered by `gui/internal/notify` (one alert per condition, reminders that replace the last entry, resolve, the three channels against a fake webhook, syslog and SMTP server, validation and secrets) and by the web tests (`notifications_test.go`, `notifysrc_test.go`: what each tool result turns into, the pages, roles, the banner, the settings form and the test buttons).
 
 Remote access is covered by `gui/internal/settings` (every rule between the address, the allowed sources, HTTPS and the session lengths, and

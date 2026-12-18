@@ -467,7 +467,7 @@ the same fields as the `--json` document without the action data, plus `trigger`
 value of the environment variable `F5_CERT_PUSH_TRIGGER` if it is set (the certbot hook can set
 `F5_CERT_PUSH_TRIGGER=certbot`), otherwise `lineage` when `--lineage` was used, otherwise `cli`. This is how a
 failed renewal from cron or certbot can be found afterwards: `ls -t /var/backups/f5-cert-push/_runs | head`.
-The newest `run_records` (default 500, `0` turns them off) are kept. Writing a record never changes the exit
+The newest `run_records` (default 500, `0` turns them off) are kept. They are mode 0600 unless `run_record_mode` is `0640` or `0644` (see [Configuration](CONFIGURATION.md)). Writing a record never changes the exit
 code; if the directory cannot be written, no record is made.
 
 ---
