@@ -269,3 +269,23 @@ func TestKnownHostsFolderLinkIntoDataIsRefused(t *testing.T) {
 		t.Error("the accounts file was written through a folder link")
 	}
 }
+
+func TestKnownHostsNewFolderBehindALinkIntoDataIsRefused(t *testing.T) {
+	e, _, _ := sshEnv(t, "pw")
+	c, tok := user(t, e, "mgr", pwM)
+	linkDir := filepath.Join(t.TempDir(), "elsewhere")
+	if err := os.Symlink(e.data, linkDir); err != nil {
+		t.Skip("no symlinks here")
+	}
+	// the folder does not exist yet, but its parent is a link into the data folder
+	target := filepath.Join(linkDir, "newdir", "known_hosts")
+	text := strings.Replace(e.readConf(t), "known_hosts_file = ", "known_hosts_file = "+target+"\n#was ", 1)
+	os.WriteFile(e.conf, []byte(text), 0o600)
+	r := e.post(t, c, "/ssh/pin", url.Values{"csrf": {tok}, "f5": {"lab"}, "fingerprint": {"x"}})
+	if r.StatusCode == 200 {
+		t.Errorf("pin: %d", r.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(e.data, "newdir")); err == nil {
+		t.Error("a folder was made inside the data folder")
+	}
+}

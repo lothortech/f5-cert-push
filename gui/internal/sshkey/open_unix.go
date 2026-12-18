@@ -5,13 +5,21 @@ package sshkey
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"syscall"
 )
 
-// openAppend opens (or creates) file for appending without following a link, and checks the open file: a
-// plain file with a single name. Checking the descriptor, not the name, leaves no gap to swap a link into.
+// openAppend opens (or creates) file for appending without following a link anywhere that matters: the
+// folder is opened first (never through a link in its last part) and the file is opened relative to that
+// folder handle, so swapping the folder's name afterwards changes nothing. The open file is then checked:
+// a plain file with a single name.
 func openAppend(file string) (*os.File, error) {
-	fd, err := syscall.Open(file, syscall.O_WRONLY|syscall.O_APPEND|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
+	dfd, err := syscall.Open(filepath.Dir(file), syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0)
+	if err != nil {
+		return nil, errors.New(filepath.Dir(file) + " cannot be opened as a plain folder: not writing to it")
+	}
+	defer syscall.Close(dfd)
+	fd, err := syscall.Openat(dfd, filepath.Base(file), syscall.O_WRONLY|syscall.O_APPEND|syscall.O_CREAT|syscall.O_NOFOLLOW|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
 		return nil, errors.New(file + " cannot be opened without following a link: not writing to it")
 	}
@@ -27,3 +35,6 @@ func openAppend(file string) (*os.File, error) {
 	}
 	return f, nil
 }
+
+// mayMakeFolder: root never creates folders on a path that came from a configuration file.
+func mayMakeFolder() bool { return os.Geteuid() != 0 }

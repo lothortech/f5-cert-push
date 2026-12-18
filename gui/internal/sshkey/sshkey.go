@@ -235,8 +235,10 @@ func Pin(file, host string, port int, key ssh.PublicKey) error {
 	case "changed":
 		return errors.New("a different host key is already pinned for this BIG-IP; if it was reinstalled, remove the old line from " + file + " at the console first")
 	}
-	if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
-		return err
+	if mayMakeFolder() {
+		if err := os.MkdirAll(filepath.Dir(file), 0o700); err != nil {
+			return err
+		}
 	}
 	f, err := openAppend(file)
 	if err != nil {

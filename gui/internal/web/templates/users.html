@@ -1,0 +1,29 @@
+{{define "content"}}
+<h1>Accounts</h1>
+{{with .Data.Msg}}<p class="msg ok">{{.}}</p>{{end}}
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+<table><thead><tr><th>Name</th><th>Role</th><th>Last sign-in</th><th>State</th><th></th></tr></thead><tbody>
+{{range .Data.Rows}}
+<tr><td>{{.Name}}</td><td>{{.Role}}</td>
+ <td>{{if not .LastLogin.IsZero}}{{stamp .LastLogin}} <small>from {{.LastAddr}}</small>{{else}}<small>never</small>{{end}}</td>
+ <td>{{if .Locked}}locked until {{stamp .LockedUntil}}{{else}}ok{{end}}</td>
+ <td>{{if .Can}}
+  <form method="post" action="/users" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="op" value="role">
+   <select name="role">{{range $.Data.Roles}}<option>{{.}}</option>{{end}}</select> <button type="submit">Set role</button></form>
+  <form method="post" action="/users" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="op" value="password">
+   <input type="password" name="password" autocomplete="new-password" placeholder="new password" minlength="14" required> <button type="submit">Reset password</button></form>
+  {{if .Locked}}<form method="post" action="/users" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="op" value="unlock"><button type="submit">Unlock</button></form>{{end}}
+  <form method="post" action="/users" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="op" value="remove"><button type="submit">Remove</button></form>
+ {{else}}<small>-</small>{{end}}</td></tr>
+{{end}}
+</tbody></table>
+<h2>Add an account</h2>
+<form method="post" action="/users" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="add">
+  <label>Name <input name="name" maxlength="64" required></label>
+  <label>Role <select name="role">{{range .Data.Roles}}<option{{if eq . "user"}} selected{{end}}>{{.}}</option>{{end}}</select></label>
+  <label>Password <input type="password" name="password" autocomplete="new-password" minlength="14" required></label>
+  <button type="submit">Add</button>
+  <p><small>At least 14 characters; a passphrase is fine. Admins can make users and viewers; only the manager can make admins. A viewer can look but not run or change anything.</small></p>
+</form>
+{{end}}

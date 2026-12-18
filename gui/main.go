@@ -5,6 +5,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -21,6 +22,7 @@ import (
 	"golang.org/x/term"
 
 	"github.com/lothortech/f5-cert-push/gui/internal/runner"
+	"github.com/lothortech/f5-cert-push/gui/internal/settings"
 	"github.com/lothortech/f5-cert-push/gui/internal/users"
 	"github.com/lothortech/f5-cert-push/gui/internal/web"
 )
@@ -39,22 +41,24 @@ const usage = `f5-cert-push-gui ` + version + `
   user unlock NAME
   user role NAME admin|user|viewer
   user list
+  remote status | enable --listen IP [--port N] --allow NET[,NET...] [--tls self-signed|custom --cert F --key F] | disable
   version
 
 Options (every command):
   --data DIR     data folder (default $F5GUI_DATA or /var/lib/f5-cert-push-gui)
 
 Options (serve):
-  --listen ADDR  address and port (default 127.0.0.1:9446; only loopback addresses in this version)
+  --listen ADDR  address and port for this run (default from Settings: 127.0.0.1:9446)
   --script FILE  f5-cert-push.sh (default: next to this program, else /opt/f5-cert-push/f5-cert-push.sh)
   --sort-script FILE  f5-cert-sort.sh for certificate uploads (default: next to the tool)
   --config FILE  the tool's configuration (default /etc/f5-cert-push.conf)
 
-The settings can also be kept in DATA/gui.json: {"listen": "...", "script": "...", "config": "..."}.
+The tool paths can also be kept in DATA/gui.json: {"script": "...", "config": "..."}.
+How the interface is reached (address, allowed sources, HTTPS, sessions) is kept in DATA/settings.json; change it
+on the Settings page or with "remote".
 `
 
-type settings struct {
-	Listen string `json:"listen"`
+type guiFile struct {
 	Script string `json:"script"`
 	Config string `json:"config"`
 }
@@ -75,6 +79,8 @@ func main() {
 		err = cmdAuthorize(args)
 	case "passwd":
 		err = cmdPasswd(args)
+	case "remote":
+		err = cmdRemote(args)
 	case "user":
 		err = cmdUser(args)
 	case "version", "--version":
@@ -285,20 +291,6 @@ func cmdUser(args []string) error {
 	return fmt.Errorf("unknown user command %q", sub)
 }
 
-func loopback(addr string) error {
-	h, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return fmt.Errorf("--listen %q: %w", addr, err)
-	}
-	if h == "localhost" {
-		return nil
-	}
-	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
-		return nil
-	}
-	return fmt.Errorf("--listen %q: only loopback addresses are allowed in this version (remote access needs the HTTPS and allow-list support that comes later)", addr)
-}
-
 func cmdServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	data := dataFlag(fs)
@@ -309,7 +301,7 @@ func cmdServe(args []string) error {
 	if _, err := parse(fs, args); err != nil {
 		return err
 	}
-	var cfg settings
+	var cfg guiFile
 	if b, err := os.ReadFile(filepath.Join(*data, "gui.json")); err == nil {
 		if err := json.Unmarshal(b, &cfg); err != nil {
 			return fmt.Errorf("%s/gui.json: %w", *data, err)
@@ -324,10 +316,17 @@ func cmdServe(args []string) error {
 		}
 		return def
 	}
-	addr := pick(*listen, cfg.Listen, "127.0.0.1:9446")
-	if err := loopback(addr); err != nil {
+	st, err := settings.Load(filepath.Join(*data, "settings.json"))
+	if err != nil {
 		return err
 	}
+	if *listen != "" {
+		st.Listen = *listen
+	}
+	if err := st.Validate(); err != nil {
+		return fmt.Errorf("the settings do not allow starting: %w", err)
+	}
+	addr := st.Listen
 	defScript := "/opt/f5-cert-push/f5-cert-push.sh"
 	if exe, err := os.Executable(); err == nil {
 		if p := filepath.Join(filepath.Dir(exe), "f5-cert-push.sh"); fileExists(p) {
@@ -340,7 +339,7 @@ func cmdServe(args []string) error {
 		return fmt.Errorf("the tool %s does not exist (--script)", sc)
 	}
 
-	st, err := openStore(*data)
+	store, err := openStore(*data)
 	if err != nil {
 		return err
 	}
@@ -352,19 +351,45 @@ func cmdServe(args []string) error {
 	} else if !fileExists(ss) {
 		return fmt.Errorf("the sort helper %s does not exist (--sort-script)", ss)
 	}
-	srv, err := web.New(st, &runner.Runner{Script: sc, Config: cf, SortScript: ss}, *data, nil, false)
+	lh, _, _ := net.SplitHostPort(addr)
+	names := []string{"localhost", lh}
+	if hn, err := os.Hostname(); err == nil && hn != "" {
+		names = append(names, hn)
+	}
+	names = append(names, st.PublicHosts...)
+	tc, fp, err := tlsConfig(st, *data, names)
+	if err != nil {
+		return fmt.Errorf("HTTPS: %w", err)
+	}
+	srv, err := web.New(store, &runner.Runner{Script: sc, Config: cf, SortScript: ss}, *data, names, tc != nil)
 	if err != nil {
 		return err
 	}
 	defer srv.Close()
+	if err := srv.ApplySettings(st, tc != nil); err != nil {
+		return err
+	}
 	hs := &http.Server{Addr: addr, Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 2 * time.Minute, IdleTimeout: 2 * time.Minute, MaxHeaderBytes: 32 << 10}
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "f5-cert-push-gui %s listening on http://%s (tool %s, configuration %s)\n", version, addr, sc, cf)
-	if st.Count() == 0 {
+	ln = web.PermitListener{Listener: ln, S: srv}
+	scheme := "http"
+	if tc != nil {
+		ln = tls.NewListener(ln, tc)
+		hs.TLSConfig = tc
+		scheme = "https"
+	}
+	fmt.Fprintf(os.Stderr, "f5-cert-push-gui %s listening on %s://%s (tool %s, configuration %s)\n", version, scheme, addr, sc, cf)
+	if fp != "" {
+		fmt.Fprintf(os.Stderr, "certificate SHA-256 fingerprint: %s\n", fp)
+	}
+	if st.Remote() {
+		fmt.Fprintf(os.Stderr, "reachable from: %s\n", strings.Join(st.Allow, ", "))
+	}
+	if store.Count() == 0 {
 		fmt.Fprintln(os.Stderr, "no accounts yet: run 'f5-cert-push-gui init' on this machine")
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -382,3 +407,56 @@ func cmdServe(args []string) error {
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }
+
+// cmdRemote shows, turns on or turns off access from other machines. It edits DATA/settings.json, which is
+// what the Settings page edits; the service picks the address, port and HTTPS up at its next restart.
+func cmdRemote(args []string) error {
+	if len(args) == 0 {
+		return errors.New("remote: status, enable or disable")
+	}
+	sub, rest := args[0], args[1:]
+	fs := flag.NewFlagSet("remote "+sub, flag.ContinueOnError)
+	data := dataFlag(fs)
+	listen := fs.String("listen", "", "IP address of this machine to listen on")
+	port := fs.Int("port", settings.DefaultPort, "port")
+	allow := fs.String("allow", "", "allowed sources: addresses or networks, comma separated")
+	mode := fs.String("tls", settings.TLSSelfSigned, "self-signed or custom")
+	cert := fs.String("cert", "", "certificate file (with --tls custom)")
+	key := fs.String("key", "", "key file (with --tls custom)")
+	if _, err := parse(fs, rest); err != nil {
+		return err
+	}
+	path := filepath.Join(*data, "settings.json")
+	st, err := settings.Load(path)
+	if err != nil {
+		return err
+	}
+	switch sub {
+	case "status":
+		fmt.Printf("listen   %s\nremote   %v\nallow    %s\nhttps    %s\nsession  %d min idle, %d h at most\n", st.Listen, st.Remote(), strings.Join(st.Allow, ", "), st.TLS, st.IdleMinutes, st.MaxHours)
+		return nil
+	case "enable":
+		if *listen == "" || *allow == "" {
+			return errors.New("remote enable needs --listen IP and --allow NET (an address or network); there is no 'anywhere'")
+		}
+		st.Listen = net.JoinHostPort(*listen, fmt.Sprint(*port))
+		st.Allow = nil
+		for _, a := range strings.Split(*allow, ",") {
+			if a = strings.TrimSpace(a); a != "" {
+				st.Allow = append(st.Allow, a)
+			}
+		}
+		st.TLS, st.CertFile, st.KeyFile = *mode, *cert, *key
+	case "disable":
+		d := settings.Default()
+		st.Listen, st.TLS, st.CertFile, st.KeyFile = d.Listen, d.TLS, "", ""
+	default:
+		return fmt.Errorf("unknown remote command %q", sub)
+	}
+	if err := settings.Save(path, st); err != nil {
+		return err
+	}
+	handOver(path, dataDir(*data))
+	fmt.Printf("saved %s; restart the service to apply (systemctl restart f5-cert-push-gui)\n", path)
+	return nil
+}

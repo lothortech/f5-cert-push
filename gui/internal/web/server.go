@@ -31,6 +31,7 @@ type Server struct {
 	// Secure marks the cookie Secure; set when the server is reached over HTTPS.
 	Secure bool
 
+	acc      *access
 	sessions *sessionStore
 	jobs     *jobStore
 	plans    *planStore
@@ -53,14 +54,16 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 		return nil, err
 	}
 	s := &Server{Users: u, Runner: r, DataDir: dataDir, Hosts: hosts, Secure: secure,
-		sessions: newSessionStore(), jobs: newJobStore(), plans: newPlanStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
+		acc: &access{}, sessions: newSessionStore(), jobs: newJobStore(), plans: newPlanStore(), audit: a, limiter: newLimiter(), pages: map[string]*template.Template{}}
 	funcs := template.FuncMap{
-		"join":     strings.Join,
-		"stamp":    func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
-		"rolecan":  func(r users.Role) bool { return r.CanRun() },
-		"base":     filepath.Base,
-		"list":     func(n int) []int { return make([]int, n) },
-		"roleedit": func(r users.Role) bool { return r.CanEditConfig() },
+		"join":        strings.Join,
+		"stamp":       func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
+		"rolecan":     func(r users.Role) bool { return r.CanRun() },
+		"base":        filepath.Base,
+		"list":        func(n int) []int { return make([]int, n) },
+		"roleedit":    func(r users.Role) bool { return r.CanEditConfig() },
+		"roleusers":   func(r users.Role) bool { return r.CanManageUsers() },
+		"rolemanager": func(r users.Role) bool { return r == users.Manager },
 		"intval": func(p *int) string {
 			if p == nil {
 				return ""
@@ -121,8 +124,15 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /ssh/hostkey", s.signedIn(s.needEdit(s.postSSHHostKey)))
 	mux.HandleFunc("POST /ssh/pin", s.signedIn(s.needEdit(s.postSSHPin)))
 	mux.HandleFunc("POST /ssh/test", s.signedIn(s.needEdit(s.postSSHTest)))
+	mux.HandleFunc("GET /users", s.signedIn(s.needUsers(s.getUsers)))
+	mux.HandleFunc("POST /users", s.signedIn(s.needUsers(s.postUser)))
+	mux.HandleFunc("GET /account", s.signedIn(s.getAccount))
+	mux.HandleFunc("POST /account", s.signedIn(s.postAccount))
+	mux.HandleFunc("GET /settings", s.signedIn(s.needManager(s.getSettings)))
+	mux.HandleFunc("POST /settings", s.signedIn(s.needManager(s.postSettings)))
+	mux.HandleFunc("GET /audit", s.signedIn(s.needManager(s.getAudit)))
 	mux.HandleFunc("POST /confirm", s.signedIn(s.needRun(s.postConfirm)))
-	return s.guard(mux)
+	return s.gate(s.guard(mux))
 }
 
 // guard adds the security headers, refuses a Host header that is not ours (DNS rebinding), and refuses a
@@ -135,7 +145,7 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
-		if s.Secure {
+		if s.isSecure(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		if !s.hostOK(r.Host) {
@@ -175,7 +185,7 @@ func (s *Server) hostOK(host string) bool {
 	case "localhost", "127.0.0.1", "::1":
 		return true
 	}
-	for _, h := range s.Hosts {
+	for _, h := range append(append([]string(nil), s.Hosts...), s.acc.publicHosts()...) {
 		if strings.EqualFold(h, hn) || strings.EqualFold(h, host) {
 			return true
 		}
@@ -183,7 +193,12 @@ func (s *Server) hostOK(host string) bool {
 	return false
 }
 
+// clientAddr is the address of whoever is really asking: the connecting address, or (only when that is a
+// proxy the manager named) the client the proxy reports. gate() works it out once per request.
 func clientAddr(r *http.Request) string {
+	if v, ok := r.Context().Value(addrKey{}).(string); ok {
+		return v
+	}
 	h, _, err := net.SplitHostPort(r.RemoteAddr)
 	if err != nil {
 		return r.RemoteAddr

@@ -49,7 +49,7 @@ func (s *Server) postLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	s.limiter.forgive(addr)
 	tok, _ := s.sessions.create(lg.Account.Name, lg.Account.Role, addr, hashTag(lg.Account.Hash), now)
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: tok, Path: "/", HttpOnly: true, Secure: s.isSecure(r), SameSite: http.SameSiteStrictMode})
 	s.audit.log("login.ok", lg.Account.Name, addr, "")
 	if lg.NewAddress {
 		s.audit.log("login.new-address", lg.Account.Name, addr, "the previous sign-in came from another address")
@@ -61,7 +61,7 @@ func (s *Server) postLogout(w http.ResponseWriter, r *http.Request, ss *session)
 	if c, err := r.Cookie(cookieName); err == nil {
 		s.sessions.destroy(c.Value)
 	}
-	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.Secure, SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: cookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: s.isSecure(r), SameSite: http.SameSiteStrictMode})
 	s.audit.log("logout", ss.User, clientAddr(r), "")
 	http.Redirect(w, r, "/login", http.StatusSeeOther)
 }

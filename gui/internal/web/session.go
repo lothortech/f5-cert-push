@@ -31,11 +31,21 @@ type session struct {
 // sessionStore keeps sessions in memory, keyed by the hash of the cookie value (so a memory dump does not
 // hand out working cookies). A restart signs everyone out.
 type sessionStore struct {
-	mu sync.Mutex
-	m  map[string]*session
+	mu   sync.Mutex
+	m    map[string]*session
+	idle time.Duration
+	abs  time.Duration
 }
 
-func newSessionStore() *sessionStore { return &sessionStore{m: map[string]*session{}} }
+func (s *sessionStore) setLifetimes(idle, abs time.Duration) {
+	s.mu.Lock()
+	s.idle, s.abs = idle, abs
+	s.mu.Unlock()
+}
+
+func newSessionStore() *sessionStore {
+	return &sessionStore{m: map[string]*session{}, idle: idleTimeout, abs: absoluteTimeout}
+}
 
 func hashToken(t string) string { h := sha256.Sum256([]byte(t)); return hex.EncodeToString(h[:]) }
 
@@ -68,7 +78,7 @@ func (s *sessionStore) get(tok string, now time.Time) *session {
 	if !ok {
 		return nil
 	}
-	if now.Sub(ss.LastSeen) > idleTimeout || now.Sub(ss.Created) > absoluteTimeout {
+	if now.Sub(ss.LastSeen) > s.idle || now.Sub(ss.Created) > s.abs {
 		delete(s.m, k)
 		return nil
 	}

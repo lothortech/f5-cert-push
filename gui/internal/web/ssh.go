@@ -53,12 +53,9 @@ func (s *Server) knownHostsFor(f conf.F5) (string, error) {
 		if err != nil {
 			return "", errors.New("the data folder cannot be resolved")
 		}
-		realDir, err := filepath.EvalSymlinks(filepath.Dir(p))
+		realDir, err := resolveExisting(filepath.Dir(p))
 		if err != nil {
-			realDir = filepath.Dir(p) // a folder that does not exist yet cannot be a link into the data folder
-			if _, serr := os.Lstat(realDir); serr == nil {
-				return "", errors.New("known_hosts_file's folder cannot be resolved")
-			}
+			return "", errors.New("known_hosts_file's folder cannot be resolved")
 		}
 		if rel, err := filepath.Rel(realData, filepath.Join(realDir, filepath.Base(p))); err != nil || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))) {
 			return "", errors.New("known_hosts_file may not be inside this service's data folder")
@@ -308,4 +305,28 @@ func (s *Server) postSSHTest(w http.ResponseWriter, r *http.Request, ss *session
 		s.audit.log("ssh.test", ss.User, clientAddr(r), fmt.Sprintf("%s login=%v", f.Name, v.Report.Login))
 	}
 	s.render(w, "ssh-test", http.StatusOK, s.pageFor(ss, "Test the login", v))
+}
+
+// resolveExisting resolves links in the longest part of a path that exists and appends the rest, so a folder
+// that is not there yet is still judged by where its existing parent really is.
+func resolveExisting(p string) (string, error) {
+	p = filepath.Clean(p)
+	var rest []string
+	for {
+		if r, err := filepath.EvalSymlinks(p); err == nil {
+			for i := len(rest) - 1; i >= 0; i-- {
+				r = filepath.Join(r, rest[i])
+			}
+			return r, nil
+		}
+		if _, err := os.Lstat(p); err == nil {
+			return "", errors.New("cannot resolve " + p) // it exists but cannot be resolved: refuse
+		}
+		parent := filepath.Dir(p)
+		if parent == p {
+			return "", errors.New("cannot resolve " + p)
+		}
+		rest = append(rest, filepath.Base(p))
+		p = parent
+	}
 }

@@ -110,3 +110,31 @@ access to the configuration's *folder* (the new file is renamed into place); the
 The one script the pages use is `static/app.js` (the copy buttons); the content security policy allows scripts
 from this server only.
 
+## Remote access, accounts and the audit log
+
+Out of the box the program listens on `127.0.0.1:9446` over plain HTTP and nothing else can reach it. To reach it
+from other machines, as the manager (Settings page) or on the server:
+
+```bash
+sudo f5-cert-push-gui remote enable --listen 192.0.2.10 --port 9446 --allow 198.51.100.0/24
+sudo systemctl restart f5-cert-push-gui
+sudo f5-cert-push-gui remote status
+sudo f5-cert-push-gui remote disable        # back to this machine only
+```
+
+- `--listen` is an address of this machine (never `0.0.0.0`), and `--allow` is required: an address or network (a
+  `/0` network is refused). Connections from anywhere else are closed before any TLS handshake or page.
+- Remote access needs HTTPS. `--tls self-signed` (the default) makes a certificate on first start in `DATA/tls`, valid for a year and
+  remade before it expires; the service prints its SHA-256 fingerprint at start so you can compare it on the first visit.
+  `--tls custom --cert FILE --key FILE` uses your own.
+- Settings live in `DATA/settings.json`. Allowed sources, proxies, public host names and session lengths apply at
+  once; the address, port and HTTPS settings apply at the next restart. A save is refused if it would leave out the
+  address you are connecting from.
+- **Behind a reverse proxy:** name the proxy's address under "trusted proxies" and the public name under "public host
+  names". Only from those addresses are `X-Forwarded-For` and `X-Forwarded-Proto` believed, and the right-most
+  address that is not itself a proxy is taken as the client (what the proxy saw, never what a client wrote).
+- **Accounts** (manager and admins): add, set role, reset a password, unlock, remove. Admins manage only users and
+  viewers; only the manager makes admins. Resetting a password or removing an account ends that account's sessions.
+  Everyone changes their own password from the link on their name (the current one is checked through the normal
+  sign-in, so guessing it counts toward the lockout).
+- **Audit log** (manager): the newest events of `DATA/audit.log` with a text filter. Passwords are never logged.

@@ -49,7 +49,7 @@ func cmdAuthorize(args []string) error {
 	case *f5name != "":
 		cf := *config
 		if cf == "" {
-			var cfg settings
+			var cfg guiFile
 			if b, err := os.ReadFile(filepath.Join(*data, "gui.json")); err == nil {
 				json.Unmarshal(b, &cfg)
 			}

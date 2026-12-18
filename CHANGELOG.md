@@ -5,6 +5,13 @@
 - New (in development, not part of any release): **`gui/`**, a web front end written in Go that runs
   `f5-cert-push.sh` through `--json`. Milestone 2: accounts (argon2id passwords, roles, lockout), sign-in, the
   dashboard, a read-only check and discovery. Loopback only for now. See `gui/README.md`.
+- GUI milestone 6: reaching the GUI from other machines and managing who may. Settings (manager only): address and
+  port, **allowed sources** (required, never "anywhere"), HTTPS (a certificate the program makes for itself, with its
+  fingerprint printed at start, or your own), trusted reverse proxies and public host names, and session lengths.
+  A source that is not allowed is cut off before any TLS handshake or page. Accounts page (manager and admins, the
+  manager alone can make admins), change your own password, and an audit log page (manager only). A save that would
+  lock the manager out is refused. New console command `f5-cert-push-gui remote status|enable|disable`.
+  Also tightened: the known_hosts handling of `authorize-key` and the SSH pages (see the M5 review notes in the history).
 - GUI milestone 5: an SSH key wizard: make the tool's key, put it on a BIG-IP by instructions or with
   `f5-cert-push-gui authorize-key` (password typed at the console, never in a browser), pin the host key only
   against the fingerprint the BIG-IP's console shows, and test the login and the BIG-IP's prerequisites.

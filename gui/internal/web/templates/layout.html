@@ -21,10 +21,13 @@
     <a href="/rename">Rename</a>
     <a href="/config">Configuration</a>{{end}}
     {{if roleedit .Role}}<a href="/ssh">SSH keys</a>{{end}}
+    {{if roleusers .Role}}<a href="/users">Accounts</a>{{end}}
+    {{if rolemanager .Role}}<a href="/settings">Settings</a>
+    <a href="/audit">Audit log</a>{{end}}
   </nav>
   <form method="post" action="/logout" class="who">
     <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <span>{{.User}} <small>({{.Role}})</small></span>
+    <span><a href="/account">{{.User}}</a> <small>({{.Role}})</small></span>
     <button type="submit" class="link">Sign out</button>
   </form>
   {{end}}

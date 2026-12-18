@@ -139,6 +139,8 @@ BIG-IP name it also runs a read-only discovery on it.</p>
 (validation by a fake <code>--validate</code>, diff before save, one-use plans, the backups and the 10-minute session rule,
 restore, stale pages, unwritable folder); <code>e2e.sh</code> also saves a change and refuses a bad one through the real tool's
 <code>--validate</code>, on a copy of the configuration.</p>
+<p>Remote access is covered by <code>gui/internal/settings</code> (every rule between the address, the allowed sources, HTTPS and the session lengths, and
+that a refused save changes nothing) and the web tests (the source gate drops a stranger without a word; <code>X-Forwarded-For</code> is believed only from a named proxy and only its right-most client; the public host name; the Secure cookie behind an HTTPS proxy; who may use the Accounts, Settings and Audit pages; an admin cannot touch admins or the manager; sessions end on a reset; a save that would lock the manager out is refused). A web test run that prints <code>f5-cert-sort.sh not found</code> has skipped everything: run it with the two scripts next to <code>gui/</code>.</p>
 <p>The SSH key wizard is tested against a small SSH server written for the tests (<code>gui/internal/sshtest</code>): it takes a
 password and/or <code>authorized_keys</code>, runs the commands with the real bash and a stub <code>tmsh</code>. They cover key making
 (modes, never overwriting), the install script (idempotent, modes, a missing final newline, hostile comments),

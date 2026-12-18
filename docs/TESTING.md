@@ -86,6 +86,9 @@ The configuration editor is covered by `gui/internal/conf` (round trip is byte-e
 restore, stale pages, unwritable folder); `e2e.sh` also saves a change and refuses a bad one through the real tool's
 `--validate`, on a copy of the configuration.
 
+Remote access is covered by `gui/internal/settings` (every rule between the address, the allowed sources, HTTPS and the session lengths, and
+that a refused save changes nothing) and the web tests (the source gate drops a stranger without a word; `X-Forwarded-For` is believed only from a named proxy and only its right-most client; the public host name; the Secure cookie behind an HTTPS proxy; who may use the Accounts, Settings and Audit pages; an admin cannot touch admins or the manager; sessions end on a reset; a save that would lock the manager out is refused). A web test run that prints `f5-cert-sort.sh not found` has skipped everything: run it with the two scripts next to `gui/`.
+
 The SSH key wizard is tested against a small SSH server written for the tests (`gui/internal/sshtest`): it takes a
 password and/or `authorized_keys`, runs the commands with the real bash and a stub `tmsh`. They cover key making
 (modes, never overwriting), the install script (idempotent, modes, a missing final newline, hostile comments),
