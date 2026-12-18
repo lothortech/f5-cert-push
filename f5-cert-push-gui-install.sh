@@ -150,11 +150,11 @@ elif [[ -f "$here/$asset" && -f "$here/SHA256SUMS.gui" ]]; then
 else
   info "downloading $asset from $url"
   if command -v curl >/dev/null; then
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/$asset" "$url/$asset" || die "could not download $url/$asset"
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/SHA256SUMS" "$url/SHA256SUMS-gui" || die "could not download $url/SHA256SUMS-gui"
+    curl -fsSL --retry 3 --retry-connrefused --proto '=https' --tlsv1.2 -o "$tmp/$asset" "$url/$asset" || die "could not download $url/$asset"
+    curl -fsSL --retry 3 --retry-connrefused --proto '=https' --tlsv1.2 -o "$tmp/SHA256SUMS" "$url/SHA256SUMS-gui" || die "could not download $url/SHA256SUMS-gui"
   elif command -v wget >/dev/null; then
-    wget -q --secure-protocol=TLSv1_2 -O "$tmp/$asset" "$url/$asset" || die "could not download $url/$asset"
-    wget -q --secure-protocol=TLSv1_2 -O "$tmp/SHA256SUMS" "$url/SHA256SUMS-gui" || die "could not download $url/SHA256SUMS-gui"
+    wget -q -t 3 --secure-protocol=TLSv1_2 -O "$tmp/$asset" "$url/$asset" || die "could not download $url/$asset"
+    wget -q -t 3 --secure-protocol=TLSv1_2 -O "$tmp/SHA256SUMS" "$url/SHA256SUMS-gui" || die "could not download $url/SHA256SUMS-gui"
   else die "neither curl nor wget is installed: copy the files here and use --from DIR"; fi
 fi
 # only the line for this program is checked, and it must exist
@@ -337,10 +337,15 @@ if [[ -n "$grant_backups" ]]; then
   setfacl -P -d -m "u:$svc_user:rwX" "$bdir"
   runs="$bdir/_runs"
   if [[ -d "$runs" && ! -L "$runs" && "$(stat -c %u "$runs")" == 0 ]]; then
-    setfacl -P -m "u:$svc_user:rX" "$runs"
-    setfacl -P -d -m "u:$svc_user:rX" "$runs"
-    # existing records: plain files root made, with one name
-    find "$runs" -maxdepth 1 -type f -user root -links 1 -name '*.json' -exec setfacl -P -m "u:$svc_user:r" {} +
+    # work through the folder itself (cd -P, then only relative names), and check again where we ended up
+    (
+      cd -P -- "$runs" || exit 1
+      [[ "$(pwd -P)" == "$runs" && "$(stat -c %u .)" == 0 ]] || { echo "the folder $runs changed while it was being set up" >&2; exit 1; }
+      setfacl -P -m "u:$svc_user:rX" .
+      setfacl -P -d -m "u:$svc_user:rX" .
+      # existing records: plain files root made, with one name
+      find . -maxdepth 1 -type f -user root -links 1 -name '*.json' -exec setfacl -P -m "u:$svc_user:r" {} +
+    ) || die "could not set up access to $runs"
   fi
   info "gave $svc_user access to $bdir (the folder itself, the run records in it, and what root, cron and certbot create there later; older backup folders keep their own access)"
   echo "    note: the tool writes run records mode 0600, which an ACL cannot open up. Put   run_record_mode = 0640   in [defaults] of $config so records written by root, cron and certbot can be read." >&2
