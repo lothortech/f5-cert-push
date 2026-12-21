@@ -95,7 +95,7 @@ func (s *Server) saveConf(user, text string, now time.Time) (rotated bool, err e
 	// prove the folder is writable before anything moves
 	probe, err := os.CreateTemp(filepath.Dir(s.confPath()), ".f5gui-probe-")
 	if err != nil {
-		return false, fmt.Errorf("the configuration's folder is not writable by this service: %w", err)
+		return false, fmt.Errorf("the configuration's folder is not writable by this service (%w). To let this interface keep the configuration, run the installer again on the server with --own-config", err)
 	}
 	probe.Close()
 	os.Remove(probe.Name())
@@ -261,10 +261,11 @@ type confView struct {
 	Err      string
 	Bigips   []string
 	Baks     int
+	CertDir  string // where certificate files the service can write are kept
 }
 
 func (s *Server) getConfig(w http.ResponseWriter, r *http.Request, ss *session) {
-	v := confView{Path: s.confPath(), Edit: ss.Role.CanEditConfig()}
+	v := confView{Path: s.confPath(), Edit: ss.Role.CanEditConfig(), CertDir: s.certDir()}
 	cur, _, err := s.readConf()
 	if err != nil {
 		v.Err = err.Error()
@@ -305,12 +306,33 @@ func (s *Server) getConfigRaw(w http.ResponseWriter, r *http.Request, ss *sessio
 		}
 		b, err := os.ReadFile(filepath.Join(s.DataDir, "drafts", name))
 		if err != nil {
-			s.refuse(w, ss, http.StatusNotFound, "That draft no longer exists.")
+			s.refuse(w, ss, http.StatusNotFound, "There is no such draft. If you just made it, its run page says why nothing was written (for example, every profile on the BIG-IP already has a deployment).")
 			return
 		}
-		d.Text, d.Note = string(b), "This is a draft made from a BIG-IP. It is not saved anywhere until you review and confirm it."
+		d.Text, d.Note = s.draftText(string(b)), "This is a draft made from a BIG-IP. It is not saved anywhere until you review and confirm it."
 	}
 	s.render(w, "config-raw", http.StatusOK, s.pageFor(ss, "Edit as text", d))
+}
+
+// certDir is where the certificates of a configuration kept by this interface go: beside the configuration, a
+// folder the service may write.
+func (s *Server) certDir() string { return filepath.Join(filepath.Dir(s.confPath()), "certs") }
+
+// draftText is a draft with its certificate folders moved from beside the draft file (this service's data folder,
+// which is no place for them) to beside the configuration.
+func (s *Server) draftText(t string) string {
+	dir := filepath.Join(s.DataDir, "drafts")
+	for _, d := range []string{dir, realPath(dir)} {
+		t = strings.ReplaceAll(t, d+"/certs/incoming/", s.certDir()+"/")
+	}
+	return t
+}
+
+func realPath(p string) string {
+	if r, err := filepath.EvalSymlinks(p); err == nil {
+		return r
+	}
+	return p
 }
 
 func cleanText(t string) string {
@@ -398,6 +420,15 @@ func applyForm(d *conf.Doc, f map[string][]string) error {
 		}
 		if err := d.AddSection(k + ":" + n); err != nil {
 			return err
+		}
+		vals := f["new_val"]
+		for i, key := range f["new_key"] {
+			if key = strings.TrimSpace(key); key == "" || i >= len(vals) {
+				continue
+			}
+			if err := d.Add(k+":"+n, key, strings.TrimSpace(vals[i])); err != nil {
+				return err
+			}
 		}
 	}
 	sects, keys, vals := f["add_sect"], f["add_key"], f["add_val"]

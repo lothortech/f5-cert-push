@@ -129,7 +129,7 @@ parsing of their backup inventory lines, the bindings check, both forms of the d
 profiles, <code>server_profile</code> lines, three active <code>verify</code> lines), and <code>--rename-profile</code>: reading the profile, the
 verified copy, the one-transaction move and the undo script, nothing changed when the virtual servers are not
 the planned ones, the copy removed when the move fails, and the command-line refusals.</p>
-<h2 id="testing-the-web-front-end-gui-in-development">Testing the web front end (<code>gui/</code>, in development)</h2>
+<h2 id="testing-the-web-front-end-gui">Testing the web front end (<code>gui/</code>)</h2>
 <p>Needs Go 1.27 and Linux. <code>cd gui &amp;&amp; go vet ./... &amp;&amp; go test ./...</code> covers the accounts (password policy,
 hashing, roles, lockout), the runner (fixed arguments, name rules, one slow action at a time, timeouts, output
 caps) and the web layer (sign-in, sessions, CSRF, Host and Origin checks, roles, jobs, escaping). <code>bash
@@ -139,7 +139,16 @@ BIG-IP name it also runs a read-only discovery on it.</p>
 (validation by a fake <code>--validate</code>, diff before save, one-use plans, the backups and the 10-minute session rule,
 restore, stale pages, unwritable folder); <code>e2e.sh</code> also saves a change and refuses a bad one through the real tool's
 <code>--validate</code>, on a copy of the configuration.</p>
-<p>The installer is tested by <code>gui/tests/install-test.sh</code> (33 checks in <code>--stage</code> mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps <code>.prev</code> and the data, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with <code>--purge</code>. <code>run_record_mode</code> has its own case in <code>tests/regress.sh</code>.</p>
+<p>The installer is tested by <code>gui/tests/install-test.sh</code> (39 checks in <code>--stage</code> mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps <code>.prev</code> and the data, a re-run without options, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with <code>--purge</code>. <code>run_record_mode</code> has its own case in <code>tests/regress.sh</code>.</p>
+<p><code>gui/tests/e2e-install.sh</code> is a new server from start to finish, as root on a machine with systemd: it runs the installer with
+no configuration, does everything else through the pages of the real, hardened service (add the BIG-IPs, key, <code>authorize-key</code>,
+pinning, login test, configuration, upload, dry run, deploy, check, draft, rollback), runs a real cron job and the certbot hook,
+upgrades without options, tries <code>--own-config</code> and remote access, and uninstalls. The BIG-IPs are the emulated pair of
+<code>tests/sim</code> behind a real SSH server (<code>gui/tests/simssh</code>), so nothing on the network is touched. It uses its own account and
+folders, refuses to run where the interface is installed, and removes what it made:</p>
+<pre><code class="language-bash">cd gui &amp;&amp; ./build.sh --version test --arch amd64 --out /tmp/dist &amp;&amp; CGO_ENABLED=0 go build -o /tmp/simssh ./tests/simssh &amp;&amp; cd ..
+sudo F5_TEST_CONFIRM=yes gui/tests/e2e-install.sh /tmp/dist /tmp/simssh
+</code></pre>
 <p>Notifications are covered by <code>gui/internal/notify</code> (one alert per condition, reminders that replace the last entry, resolve, the three channels against a fake webhook, syslog and SMTP server, validation and secrets) and by the web tests (<code>notifications_test.go</code>, <code>notifysrc_test.go</code>: what each tool result turns into, the pages, roles, the banner, the settings form and the test buttons).</p>
 <p>Remote access is covered by <code>gui/internal/settings</code> (every rule between the address, the allowed sources, HTTPS and the session lengths, and
 that a refused save changes nothing) and the web tests (the source gate drops a stranger without a word; <code>X-Forwarded-For</code> is believed only from a named proxy and only its right-most client; the public host name; the Secure cookie behind an HTTPS proxy; who may use the Accounts, Settings and Audit pages; an admin cannot touch admins or the manager; sessions end on a reset; a save that would lock the manager out is refused). A web test run that prints <code>f5-cert-sort.sh not found</code> has skipped everything: run it with the two scripts next to <code>gui/</code>.</p>

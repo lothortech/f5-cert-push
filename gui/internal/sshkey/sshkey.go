@@ -260,7 +260,7 @@ func Pin(file, host string, port int, key ssh.PublicKey) error {
 // remoteInstall is run on the BIG-IP. LINE has been rebuilt from the parsed key, so it holds only the key type,
 // base64 and a comment of safe characters: nothing in it can end the quotes.
 const remoteInstall = `umask 077; d="$HOME/.ssh"; f="$d/authorized_keys"; mkdir -p "$d" && chmod 700 "$d" && touch "$f" && chmod 600 "$f" || { echo "failed: cannot prepare $d" >&2; exit 3; }
-if grep -qxF -- 'LINE' "$f"; then echo already; else { [ -s "$f" ] && [ -n "$(tail -c1 "$f")" ] && echo >> "$f"; printf '%s\n' 'LINE' >> "$f"; } && echo added; fi`
+if grep -qxF -- 'LINE' "$f"; then echo already; else { [ -s "$f" ] && [ -n "$(tail -c1 "$f")" ] && echo >> "$f"; printf '%s\n' 'LINE' >> "$f"; } && { restorecon "$(readlink -f "$f")" >/dev/null 2>&1; echo added; }; fi`
 
 // InstallLine returns the shell text that installs line, after checking that line is one safe public key.
 func InstallLine(line string) (string, error) {
@@ -279,7 +279,7 @@ func ConsoleCommand(line string) (string, error) {
 		return "", errors.New("that is not a public key line")
 	}
 	clean := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(pub))) + " " + Comment(comment)
-	return "mkdir -p /root/.ssh && chmod 700 /root/.ssh && grep -qxF -- '" + clean + "' /root/.ssh/authorized_keys 2>/dev/null || echo '" + clean + "' >> /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys", nil
+	return "mkdir -p /root/.ssh && chmod 700 /root/.ssh && grep -qxF -- '" + clean + "' /root/.ssh/authorized_keys 2>/dev/null || echo '" + clean + "' >> /root/.ssh/authorized_keys; chmod 600 /root/.ssh/authorized_keys; restorecon \"$(readlink -f /root/.ssh/authorized_keys)\"", nil
 }
 
 // Auth is how the one-time login proves who it is: a password, or an admin key already trusted there.
@@ -465,6 +465,9 @@ func TestLogin(ctx context.Context, t Target, keyPath string) *Report {
 		case strings.Contains(err.Error(), "unable to authenticate"):
 			r.HostKey, r.Error = "pinned", "the BIG-IP does not accept this key yet"
 			r.Notes = append(r.Notes, "Put the public key on the BIG-IP (step 2). If you already did: check that /root/.ssh is mode 700 and authorized_keys mode 600, and that root login by key is allowed.")
+			if signer.PublicKey().Type() == ssh.KeyAlgoED25519 {
+				r.Notes = append(r.Notes, "This is an ed25519 key. Many BIG-IPs accept only ECDSA and RSA keys and ignore this type without saying so: make an ECDSA key and use that one.")
+			}
 		default:
 			r.Error = err.Error()
 			r.Notes = append(r.Notes, "Check that the address is right, the BIG-IP's management port is reachable from this server, and its SSH allow list includes this server.")

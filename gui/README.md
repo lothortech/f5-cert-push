@@ -3,37 +3,110 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: released with f5-cert-push 2.5.1.** Working now: accounts and sign-in, the dashboard, a
+**Status: released with f5-cert-push 2.5.2.** Working now: accounts and sign-in, the dashboard, a
 read-only check of every deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run),
 backups and rollback, renaming a profile, editing the configuration, the SSH key wizard, remote access with
 HTTPS and an allow-list, accounts and settings in the browser, an audit log, notifications, and an installer. See
 [`SECURITY.md`](SECURITY.md) for what it protects and what it does not.
 
-## Install (Linux, systemd)
+## Install on a new server (Linux, systemd)
 
+You need root on the server, and SSH (port 22) from it to the BIG-IPs. No Go, Node, Python or database is needed.
+The tool goes in `/opt`, not in a home folder: the service runs as its own account and cannot enter a home folder.
+
+```bash
+sudo git clone https://github.com/lothortech/f5-cert-push.git /opt/f5-cert-push
+sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh
 ```
-sudo ./f5-cert-push-gui-install.sh --config /etc/f5-cert-push/f5-cert-push.conf
+
+The installer asks for the manager's user name and password, then the interface answers on `http://127.0.0.1:9446/`
+**on that server only**. From your own computer, open a tunnel and leave it running, then browse to that address:
+
+```bash
+ssh -L 9446:127.0.0.1:9446 you@server
 ```
 
-No Go, Node, Python or database is needed on the server; it uses `ssh`, `openssl` and `systemd`, which the tool
-needs anyway. The script (run as root):
+(Later, [remote access](#remote-access-accounts-and-the-audit-log) lets chosen addresses in over HTTPS, with no tunnel.)
 
-1. picks the program for this machine (x86-64 or arm64) from `--from DIR`, `dist/` next to the script, or the latest
-   release (`--url`), and **checks its SHA-256 against `SHA256SUMS` before running it**; a mismatch installs nothing;
-2. creates the service account `f5gui` (no login) and the data folder `/var/lib/f5-cert-push-gui` (0700);
-3. installs `/usr/local/bin/f5-cert-push-gui` and a hardened `f5-cert-push-gui.service`, whose write list is the
+The rest is done in the browser:
+
+1. **SSH keys > Add a BIG-IP**: a short name and the address. For a pair, add both units.
+2. **SSH keys > Make the key**, then **Use this key** for each BIG-IP. Keep the offered type, ECDSA: many BIG-IPs
+   silently ignore ed25519 keys.
+3. Put the key on each BIG-IP: the page shows one command to run on this server (it asks for the BIG-IP's root
+   password at the console, never in the browser) or one to paste on the BIG-IP.
+4. **Pin the host key**, then **Test the login**.
+5. **Configuration > Draft from a BIG-IP** writes sections for the profiles that already have a certificate of
+   their own. Review it, set `enabled = yes` on what you want managed, and save. For a profile still on the
+   BIG-IP's default certificate, add a `cert` and a `deploy` section with the form instead.
+6. **Certificates**: upload the files, whatever their names. **Deploy**: dry run, look, confirm.
+
+### What the installer does
+
+1. Picks the program for this machine (x86-64 or arm64) from `--from DIR`, `dist/` next to the script, or the latest
+   release (`--url`), and **checks its SHA-256 before running it**; a mismatch installs nothing.
+2. Creates the service account `f5gui` (no login) and the data folder `/var/lib/f5-cert-push-gui` (0700).
+3. If there is no configuration, makes a starter one, `/etc/f5-cert-push/f5-cert-push.conf`, that belongs to the
+   service account, and a backup folder for it under `/var/backups`.
+4. Installs `/usr/local/bin/f5-cert-push-gui` and a hardened `f5-cert-push-gui.service`, whose write list is the
    data folder, the configuration's folder, `backup_dir_local` and the folders of the certificate files it finds in
-   the configuration (add more with `--rw PATH`);
-4. starts it on `127.0.0.1:9446` and, at a console, runs `init` to make the manager account.
+   the configuration (add more with `--rw PATH`).
+5. Starts it and, at a console, runs `init` to make the manager account.
 
-Re-running it **upgrades**: the data folder and the accounts stay, and if the new program does not stay up the
-previous one is put back. `--uninstall` removes the service and program (`--purge` also the data and the account).
-Keep the configuration in its own folder such as `/etc/f5-cert-push/` (not directly in `/etc`: the service may not
-write `/etc`, so the web editor could not save it). The installer reports what the service account cannot read
-(the tool, the configuration, the SSH key).
+It reports what the service account cannot read or write, with the commands that fix it.
+`--help` lists the options (another configuration path, account or data folder).
+
+### If you already have a configuration
+
+An existing configuration stays as it is: the interface can show it, check and deploy if its account may read the files
+it names, but it **cannot save** a configuration that belongs to root. Choose one:
+
+- **Keep it root's**, edit it by hand, and use the interface to watch and deploy.
+- **Hand it over** with `--own-config`: the configuration, its folder and the certificates in `certs/` below it then
+  belong to the service account, and root's own jobs must change as the next section says. It refuses a folder that
+  holds other things. Keep the configuration in a folder of its own, not directly in `/etc`.
+
+### With cron and certbot
+
+`f5-cert-push.sh` refuses, as root, a configuration that another account can change: whoever can edit it could make
+root write files. So when the interface keeps the configuration, **every job runs as the service account**, not as root:
+
+```
+# /etc/cron.d/f5-cert-check   (one line; the sixth field is the account)
+30 6 * * * f5gui F5_CERT_PUSH_TRIGGER=cron /opt/f5-cert-push/f5-cert-push.sh --config /etc/f5-cert-push/f5-cert-push.conf --all --check --quiet
+```
+
+By hand: `sudo runuser -u f5gui -- /opt/f5-cert-push/f5-cert-push.sh --config ... --all --check`.
+
+certbot runs its hooks as root, and only root can read its files. The hook
+[`examples/gui/certbot-deploy-hook.sh`](../examples/gui/certbot-deploy-hook.sh) has root read the renewed files, and the
+service account store its own copies and run the tool. Set it up once (NAME is the folder under `/etc/letsencrypt/live`):
+
+```bash
+sudo install -m 750 /opt/f5-cert-push/examples/gui/certbot-deploy-hook.sh /etc/letsencrypt/renewal-hooks/deploy/f5-cert-push-gui.sh
+sudo runuser -u f5gui -- mkdir -p /etc/f5-cert-push/certs/NAME
+```
+
+Then point the certificate at `/etc/f5-cert-push/certs/NAME/cert.pem`, `privkey.pem` and `chain.pem` on the Configuration
+page, and run the hook once by hand to fill the folder:
+`sudo RENEWED_LINEAGE=/etc/letsencrypt/live/NAME /etc/letsencrypt/renewal-hooks/deploy/f5-cert-push-gui.sh`.
+It then runs `--all`, so every enabled deployment is brought up to date after a renewal.
+
+`f5-cert-install.sh` (the upload-server path) runs as root and needs a configuration that belongs to root.
+
+### Upgrade and remove
+
+```bash
+sudo git -C /opt/f5-cert-push pull
+sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh
+```
+
+Re-running the installer upgrades: the data folder and accounts stay, the options of the first install are read back
+from the service, and if the new program does not stay up the previous one is put back. `--uninstall` removes the
+service and program; `--purge` also the data folder and the account. The configuration, certificates and backups stay.
 
 Build the programs yourself with `gui/build.sh [--version V]` (needs Go; writes `gui/dist/` with the two
-programs and `SHA256SUMS`). `gui/tests/install-test.sh` tests the installer without root (`--stage`).
+programs and `SHA256SUMS`).
 
 ## Build and test (needs Go 1.27)
 
@@ -49,18 +122,20 @@ The Go tests and `tests/e2e.sh` run on Linux. `e2e.sh` starts the real server ag
 `curl` as the browser; with a BIG-IP name it also runs a (read-only) discovery.
 `e2e-live.sh` drives the change pages against a real BIG-IP (upload, deploy twice, roll back) with throwaway
 `zzz-gui-*` objects that it removes again; it needs `F5_TEST_CONFIRM=yes`.
+`tests/install-test.sh` tests the installer without root, and `tests/e2e-install.sh` a whole new server with an
+emulated BIG-IP pair (see [Testing](../docs/TESTING.md)).
 
-## Run
+## Run it without the installer
 
 ```
-sudo f5-cert-push-gui init                  # once: creates the manager account, at the console
-f5-cert-push-gui serve --script /opt/f5-cert-push/f5-cert-push.sh --config /etc/f5-cert-push.conf
+f5-cert-push-gui init                  # once: creates the manager account, at the console
+f5-cert-push-gui serve --script /opt/f5-cert-push/f5-cert-push.sh --config /etc/f5-cert-push/f5-cert-push.conf
 ```
 
-then open `http://127.0.0.1:9446/`. The service account that runs `serve` needs what the tool needs: the SSH
+then open `http://127.0.0.1:9446/`. The account that runs `serve` needs what the tool needs: the SSH
 key to the BIG-IPs, read access to the certificate files, and write access to `backup_dir_local`.
 
-Accounts (console only for now): `passwd NAME`, `user add NAME --role admin|user|viewer`, `user remove NAME`,
+Accounts at the console: `passwd NAME`, `user add NAME --role admin|user|viewer`, `user remove NAME`,
 `user unlock NAME`, `user role NAME ROLE`, `user list`. Passwords: at least 14 characters, any characters, not a
 common password. Five wrong passwords lock an account for 15 minutes.
 
@@ -116,18 +191,19 @@ access to the configuration's *folder* (the new file is renamed into place); the
 
 `SSH keys` (manager and admins) walks through what USER-GUIDE sections 3-4 and SETUP section 5 describe:
 
-1. **Make the key** (ed25519 or ECDSA) in `DATA/keys/`, mode 0600, with a comment naming this server. An existing
+0. **Add a BIG-IP** by name and address, if the configuration has none yet.
+1. **Make the key** (ECDSA by default; ed25519 only where you know the BIG-IP takes it) in `DATA/keys/`, mode 0600, with a comment naming this server. An existing
    key is never replaced. The page shows the public key and fingerprint; the private key is never shown or exported.
 2. **Put it on the BIG-IP**, your choice each time:
    - *Instructions:* the public key, the exact command to paste on the BIG-IP (with a copy button), and the SSH allow-list hint.
-   - *Do it for me:* `sudo f5-cert-push-gui authorize-key --f5 NAME` (or `--host ADDR [--peer ADDR]`). The root
+   - *Do it for me:* `sudo f5-cert-push-gui authorize-key --f5 NAME` (or `--host ADDR [--peer ADDR]`; the page shows the full command). The root
      password is typed **at this server's console, never in a browser**, because a password sent through a web page
      passes the browser, its extensions and any proxy in front. It is used for one login, is not written anywhere
      and is not logged; the key is added only if absent, with `.ssh` at 700 and `authorized_keys` at 600, and the
      key login is tested straight away. `--admin-key FILE` logs in with a key you already use instead of a
      password. If the BIG-IP refuses password login, the command says so and points at the instructions.
 3. **Pin the host key**: the page shows the fingerprint the BIG-IP presents and the command to read the real ones
-   on its console; the key is pinned in `known_hosts` **only if what you paste back contains that fingerprint**
+   on its console; the key is pinned in the service account's `known_hosts` **only if what you paste back contains that fingerprint**
    (the same check is made by `authorize-key`, which asks for it, or takes `--fingerprint` for scripts). A key that
    differs from one already pinned is never replaced from here.
 4. **Test the login** as the tool makes it (this key only, host key checked), with the BIG-IP's version, the
@@ -144,8 +220,9 @@ from this server only.
   stopped, the same owner and mode 0700.
 - **Logs:** the audit log is `audit.log` in the data folder, rotated weekly (26 kept) by `/etc/logrotate.d/f5-cert-push-gui`;
   the service's own messages are in `journalctl -u f5-cert-push-gui`.
-- **Locks:** set `lock_dir` in the tool's configuration to a folder both root (cron, certbot) and the service
-  account may write, so a command-line run and a GUI run cannot overlap.
+- **Locks:** the lock kept **on the BIG-IP** stops two runs from overlapping, whichever account or machine they come from.
+  Do not point `lock_dir` at a folder shared by root and the service account: the tool takes a lock folder only
+  from the account that runs it, and stops otherwise.
 - **Forgotten password:** `sudo f5-cert-push-gui passwd NAME`; a locked account: `sudo f5-cert-push-gui user unlock NAME`.
 
 ## Remote access, accounts and the audit log

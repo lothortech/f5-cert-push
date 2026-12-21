@@ -29,6 +29,15 @@ func (s *Server) loadList(ctx context.Context) (*Envelope, error) {
 	return &env, nil
 }
 
+func (e *Envelope) anyEnabled() bool {
+	for _, d := range e.Deploys {
+		if d.Enabled {
+			return true
+		}
+	}
+	return false
+}
+
 func (e *Envelope) deploy(name string) *Deploy {
 	for i := range e.Deploys {
 		if e.Deploys[i].Name == name {
@@ -232,6 +241,23 @@ type certRow struct {
 	Name string
 	Dest string // where an upload would go; empty when it cannot go anywhere
 	Why  string // the reason, when it cannot
+	Warn string // a place this service cannot write
+}
+
+// notWritable says why files cannot be written to dir, or "": the nearest folder that exists must be writable by
+// this service (its account's rights, and the service's own write list).
+func (s *Server) notWritable(dir string) string {
+	p := dir
+	for {
+		if _, err := os.Stat(p); err == nil || filepath.Dir(p) == p {
+			break
+		}
+		p = filepath.Dir(p)
+	}
+	if canWriteDir(p) {
+		return ""
+	}
+	return "this service cannot write to " + p + ". Point the certificate at a folder in " + s.certDir() + " (Configuration page)."
 }
 
 // uploadDest decides where an upload for certificate name may go. The place is never taken from the
@@ -271,7 +297,11 @@ func (s *Server) getCerts(w http.ResponseWriter, r *http.Request, ss *session) {
 	} else {
 		for _, c := range env.CertFiles {
 			dest, why := uploadDest(c)
-			d.Rows = append(d.Rows, certRow{Name: c.Name, Dest: dest, Why: why})
+			row := certRow{Name: c.Name, Dest: dest, Why: why}
+			if dest != "" {
+				row.Warn = s.notWritable(dest)
+			}
+			d.Rows = append(d.Rows, row)
 		}
 	}
 	s.render(w, "certs", http.StatusOK, s.pageFor(ss, "Certificates", d))
@@ -297,6 +327,10 @@ func (s *Server) postCerts(w http.ResponseWriter, r *http.Request, ss *session) 
 			var why string
 			if dest, why = uploadDest(c); dest == "" {
 				s.refuse(w, ss, http.StatusBadRequest, "Files cannot be uploaded for "+name+": "+why+".")
+				return
+			}
+			if why := s.notWritable(dest); why != "" {
+				s.refuse(w, ss, http.StatusBadRequest, "Files cannot be uploaded for "+name+": "+why)
 				return
 			}
 		}

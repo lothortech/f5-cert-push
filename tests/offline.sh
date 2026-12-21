@@ -577,9 +577,10 @@ else
 fi
 
 # the scratch directory is cleaned up
-BEFORE="$(ls -d "${TMPDIR:-/tmp}"/f5-cert-push.* /dev/shm/f5-cert-push.* 2>/dev/null | wc -l)"
-run "$BIN" --config "$CF" --validate --deploy d
-AFTER="$(ls -d "${TMPDIR:-/tmp}"/f5-cert-push.* /dev/shm/f5-cert-push.* 2>/dev/null | wc -l)"
+# (only this run's own: another run on this machine may make or remove one at any moment)
+SEEN="$(bash -x "$BIN" --config "$CF" --validate --deploy d 2>&1 | grep -o '/[A-Za-z0-9/_.-]*/f5-cert-push\.[A-Za-z0-9]\{8\}' | sort -u)"
+BEFORE=1; [[ -n "$SEEN" ]] || BEFORE="no scratch directory was seen"
+AFTER=1; for d in $SEEN; do [[ ! -e "$d" ]] || AFTER="left: $d"; done
 expect_eq "$AFTER" "$BEFORE" "no scratch directory is left behind after a run"
 fi
 

@@ -36,7 +36,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.5.1"
+readonly VERSION="2.5.2"
 readonly PROG="f5-cert-push"
 # How to call this script again, for the commands it prints (rollback, validate): its
 # absolute path, shell-quoted, so the printed command can be copied and pasted as is.
@@ -453,6 +453,12 @@ check_config_permissions() {
   fi
   if [[ "$owner" != "0" && "$owner" != "$me" ]]; then
     echo "${PROG}: refusing to use ${f}: it is owned by uid ${owner}, which is neither you nor root" >&2
+    if [[ "$me" == 0 ]]; then
+      local who; who="$(stat -c '%U' -- "$f" 2>/dev/null)" || who=""
+      if [[ "$who" =~ ^[a-z_][a-z0-9_-]*$ ]]; then
+        echo "${PROG}: root does not act on a file another account can change. Run it as that account: runuser -u ${who} -- ${SELF_BIN} ... (in /etc/cron.d, put ${who} in the user field)" >&2
+      fi
+    fi
     exit "${EX_USAGE}"
   fi
 }

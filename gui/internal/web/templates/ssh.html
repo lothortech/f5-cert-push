@@ -12,7 +12,7 @@
 <form method="post" action="/ssh/key" class="card narrow">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <label>Name <input name="name" value="f5-cert-push" pattern="[a-z0-9][a-z0-9_-]*" maxlength="32" required></label>
-  <label>Type <select name="type"><option value="ed25519">ed25519 (recommended)</option><option value="ecdsa">ECDSA P-256</option></select></label>
+  <label>Type <select name="type"><option value="ecdsa">ECDSA P-256 (recommended)</option><option value="ed25519">ed25519 (many BIG-IPs ignore this type)</option></select></label>
   <button type="submit">Make a key</button>
   <p><small>It is made here, mode 0600, with a comment naming this server. An existing key is never replaced.</small></p>
 </form>
@@ -34,5 +34,15 @@
 {{end}}
 </tbody></table>
 <p><small>The host key is pinned in <code>known_hosts</code> of the account that runs the tool (or the <code>known_hosts_file</code> you set).</small></p>
-{{else}}<p>The configuration has no <code>[f5:NAME]</code> section yet: add one on the <a href="/config">Configuration</a> page first.</p>{{end}}
+{{else}}<p>The configuration has no BIG-IP yet: add one here.</p>{{end}}
+{{if .Data.Sum}}
+<form method="post" action="/config/propose" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sum" value="{{.Data.Sum}}"><input type="hidden" name="new_kind" value="f5">
+  <h3>Add a BIG-IP</h3>
+  <label>Name <input name="new_name" placeholder="bigip-a" pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxlength="64" required></label>
+  <input type="hidden" name="new_key" value="host"><label>Management address <input name="new_val" placeholder="192.0.2.10" maxlength="253" required></label>
+  <button type="submit">Review the change</button>
+  <p><small>For an HA pair, add both units. You see the change and confirm it before it is saved.</small></p>
+</form>
+{{end}}
 {{end}}

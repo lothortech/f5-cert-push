@@ -123,6 +123,20 @@ nothing behind.</p>
 <td><a href="LAB.html#16-remove-the-lab">Lab 16</a></td>
 </tr>
 <tr>
+<td><a href="../f5-cert-push-gui-install.sh" download><code>f5-cert-push-gui-install.sh</code></a></td>
+<td>Installs, upgrades or removes the optional web interface as a service</td>
+<td>You would rather work in a browser than at a console (paths B and C)</td>
+<td>root, on the Linux machine that has SSH to the BIG-IPs</td>
+<td><a href="../gui/README.md">Web interface</a></td>
+</tr>
+<tr>
+<td><a href="../examples/gui/certbot-deploy-hook.sh" download><code>examples/gui/certbot-deploy-hook.sh</code></a></td>
+<td>certbot hook for a configuration that the web interface keeps</td>
+<td>certbot runs on the same server and the interface owns the configuration</td>
+<td>certbot, as root, after each renewal</td>
+<td><a href="../gui/README.md#with-cron-and-certbot">With cron and certbot</a></td>
+</tr>
+<tr>
 <td><code>tests/*.sh</code></td>
 <td>The test suites: offline, regression, install, sorting helper, the BIG-IP suite, and the BIG-IP suite against an emulated BIG-IP (<code>tests/sim.sh</code>)</td>
 <td>After changing the scripts, or to check a new Linux platform. Not needed to use the tool</td>

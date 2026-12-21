@@ -1,5 +1,41 @@
 # Changelog
 
+## 2.5.2 (2026-12-21)
+
+A new server can now be set up through the web interface from start to finish. Setting one up with 2.5.0 or 2.5.1
+stopped at the first save: the installer left the configuration's folder unwritable for the service.
+**To upgrade:** pull, then run `f5-cert-push-gui-install.sh` again. `f5-cert-push.sh` changes in one message only.
+
+### Installer (`f5-cert-push-gui-install.sh`)
+- With no configuration it makes a starter one, with the certificate, backup and lock folders, all belonging to the
+  service account. `--config` is optional (default `/etc/f5-cert-push/f5-cert-push.conf`).
+- New `--own-config` hands an existing configuration to the service account; without it an existing one is left alone, and
+  the installer says that the interface cannot save it.
+- A re-run without options keeps the options of the first install. Before, it went back to the defaults and could
+  drop the write list when the configuration belonged to the service account.
+- It stops, with instructions, if the service account cannot run the tool (a clone inside a home folder), and says
+  which folders the account cannot write.
+
+### Web interface
+- **SSH keys**: a BIG-IP can be added there; before, a new section could not be given its settings in the form. ECDSA is
+  now the default key type, because many BIG-IPs ignore ed25519 without a message.
+- `authorize-key` run with sudo pins the host key where the service reads it (it went to root's `known_hosts`, so
+  the interface still called the BIG-IP unpinned). The command on the page is complete and can be pasted as it is.
+- **Configuration**: a new section takes its settings in the same step. A draft puts the certificate files beside the
+  configuration, not inside the interface's data folder, and says so when there was nothing to draft.
+- An upload to a folder the service cannot write is refused before the files are read, with the reason.
+- An installation with no enabled deployment no longer raises an alert that the check could not be run.
+
+### With cron and certbot
+- New `examples/gui/certbot-deploy-hook.sh`, and a guide for running jobs as the service account when the interface keeps the
+  configuration. As before, root refuses such a configuration; the message now shows the command to use.
+- Corrected advice: root and the service account must **not** share a `lock_dir`. The tool refuses a lock folder that
+  belongs to another account; the lock on the BIG-IP is what keeps their runs apart.
+
+### Tests
+- New `gui/tests/e2e-install.sh`: a complete new server, installed for real, against an emulated BIG-IP pair behind a real
+  SSH server.
+
 ## 2.5.1 (2026-12-18)
 
 Hardening of the web interface's installer, found by reviews right after 2.5.0. Nothing else changed.

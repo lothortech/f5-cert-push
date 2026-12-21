@@ -57,6 +57,16 @@ echo keep >"$st/var/lib/f5-test/users.json"
 expect "stage upgrade" 0 run "$st" --config "$work/cfg/f5.conf"
 [[ -f "$st/usr/local/bin/f5-cert-push-gui.prev" && "$(cat "$st/var/lib/f5-test/users.json")" == keep ]] && ok || bad "upgrade lost .prev or the data"
 
+# a re-run with no options reads them back from the unit; a folder given with --rw stays
+bare() { bash "$inst" --stage "$st" --from "$dist" "$@"; }
+expect "stage with --rw" 0 run "$st" --config "$work/cfg/f5.conf" --rw /srv/extra
+one="$(cat "$u")"; expect "stage re-run without options" 0 bare
+[[ "$(cat "$u")" == "$one" && "$one" == *"-/srv/extra"* ]] && ok || bad "a re-run without options changed the unit: $(diff <(echo "$one") "$u")"
+expect "root as the service account" 1 run "$work/s0" --user root
+# a missing configuration's folder is on the write list, so it can be made and saved
+expect "stage, no configuration" 0 run "$work/s10" --config /etc/f5-none/f5.conf
+grep -q '^ReadWritePaths=.*-/etc/f5-none' "$work/s10/etc/systemd/system/f5-cert-push-gui.service" && ok || bad "the folder of a new configuration is not writable"
+
 # the config directly in /etc: warns and does not make /etc writable
 mkdir -p "$work/fakeetc"
 st2="$work/s2"; out="$(run "$st2" --config /etc/f5-cert-push.conf 2>&1)"

@@ -55,9 +55,13 @@ mistake or an attack cannot reach further than the service account.**
   anything but loopback.
 - **The webhook address is fetched by the server.** Only the manager can set it, and it can point anywhere the
   server can reach; treat the manager role accordingly.
-- **Locks.** The tool's per-BIG-IP lock lives in `lock_dir`. Cron (root) and the service (its own account) use
-  different default folders; set `lock_dir` in the configuration to one folder both may write so a command-line
-  run and a GUI run cannot overlap.
+- **Locks.** The lock on the BIG-IP covers runs from any account or machine. `lock_dir` is private to the account that
+  runs the tool, so root and the service must not share one.
+- **A configuration the interface can save belongs to its account.** Root therefore refuses to run the tool with it, and
+  cron and certbot jobs run as the service account (`gui/README.md`, "With cron and certbot"). `--own-config` makes
+  that hand-over only when asked, only for a folder that holds nothing else, and without following links.
+- **Root works for the service account with that account's rights.** `authorize-key` run with sudo writes the service's
+  `known_hosts` under the service account's file permissions, so a link planted there gains nothing.
 - **Rate limits are per address**, so many sources behind one proxy share one budget unless the proxy is declared.
 - **Not covered:** a malicious BIG-IP (the tool trusts the unit the pinned host key belongs to), a hostile local
   administrator, and denial of service by a source the allow-list lets in.

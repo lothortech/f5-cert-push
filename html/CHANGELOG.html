@@ -29,6 +29,44 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="252-2026-12-21">2.5.2 (2026-12-21)</h2>
+<p>A new server can now be set up through the web interface from start to finish. Setting one up with 2.5.0 or 2.5.1
+stopped at the first save: the installer left the configuration's folder unwritable for the service.
+<strong>To upgrade:</strong> pull, then run <code>f5-cert-push-gui-install.sh</code> again. <code>f5-cert-push.sh</code> changes in one message only.</p>
+<h3 id="installer-f5-cert-push-gui-installsh">Installer (<code>f5-cert-push-gui-install.sh</code>)</h3>
+<ul>
+<li>With no configuration it makes a starter one, with the certificate, backup and lock folders, all belonging to the
+  service account. <code>--config</code> is optional (default <code>/etc/f5-cert-push/f5-cert-push.conf</code>).</li>
+<li>New <code>--own-config</code> hands an existing configuration to the service account; without it an existing one is left alone, and
+  the installer says that the interface cannot save it.</li>
+<li>A re-run without options keeps the options of the first install. Before, it went back to the defaults and could
+  drop the write list when the configuration belonged to the service account.</li>
+<li>It stops, with instructions, if the service account cannot run the tool (a clone inside a home folder), and says
+  which folders the account cannot write.</li>
+</ul>
+<h3 id="web-interface">Web interface</h3>
+<ul>
+<li><strong>SSH keys</strong>: a BIG-IP can be added there; before, a new section could not be given its settings in the form. ECDSA is
+  now the default key type, because many BIG-IPs ignore ed25519 without a message.</li>
+<li><code>authorize-key</code> run with sudo pins the host key where the service reads it (it went to root's <code>known_hosts</code>, so
+  the interface still called the BIG-IP unpinned). The command on the page is complete and can be pasted as it is.</li>
+<li><strong>Configuration</strong>: a new section takes its settings in the same step. A draft puts the certificate files beside the
+  configuration, not inside the interface's data folder, and says so when there was nothing to draft.</li>
+<li>An upload to a folder the service cannot write is refused before the files are read, with the reason.</li>
+<li>An installation with no enabled deployment no longer raises an alert that the check could not be run.</li>
+</ul>
+<h3 id="with-cron-and-certbot">With cron and certbot</h3>
+<ul>
+<li>New <code>examples/gui/certbot-deploy-hook.sh</code>, and a guide for running jobs as the service account when the interface keeps the
+  configuration. As before, root refuses such a configuration; the message now shows the command to use.</li>
+<li>Corrected advice: root and the service account must <strong>not</strong> share a <code>lock_dir</code>. The tool refuses a lock folder that
+  belongs to another account; the lock on the BIG-IP is what keeps their runs apart.</li>
+</ul>
+<h3 id="tests">Tests</h3>
+<ul>
+<li>New <code>gui/tests/e2e-install.sh</code>: a complete new server, installed for real, against an emulated BIG-IP pair behind a real
+  SSH server.</li>
+</ul>
 <h2 id="251-2026-12-18">2.5.1 (2026-12-18)</h2>
 <p>Hardening of the web interface's installer, found by reviews right after 2.5.0. Nothing else changed.</p>
 <ul>
@@ -113,7 +151,7 @@ apart from the version.</p>
   mode 3770). The install wrapper, which reads the upload folder as root, already refused links and was not
   affected.</li>
 </ul>
-<h3 id="tests">Tests</h3>
+<h3 id="tests_1">Tests</h3>
 <ul>
 <li><code>tests/sort.sh</code>: a link planted as <code>READY</code>, a folder named <code>cert.pem</code>, a group-writable folder that is not
   sticky, the sticky upload-folder mode, and no temporary files left behind (73 checks).</li>
@@ -177,7 +215,7 @@ helper commands written by hand during it, now part of the tool.</p>
   the tool. Manual-upload guide: sorting files before upload, or into the folder with <code>--ready</code>.</li>
 <li>Testing: the new <code>tests/sort.sh</code> suite and the <code>regress.sh</code> cases <code>i1</code>-<code>i12</code>.</li>
 </ul>
-<h3 id="tests_1">Tests</h3>
+<h3 id="tests_2">Tests</h3>
 <ul>
 <li><strong><code>tests/sim.sh</code>: the BIG-IP suite against an emulated BIG-IP.</strong> <code>tests/sim/fake-tmsh.py</code> models the parts of
   a BIG-IP the tool and <code>tests/f5.sh</code> use (profiles, virtual servers, certificate objects and their file store,

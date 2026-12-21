@@ -12,13 +12,21 @@
 #   5. starts it (on 127.0.0.1:9446 only), and on an upgrade puts the old program back if the new one does not start;
 #   6. offers to create the manager account at this console ("init").
 # No Go, Node, Python, database or web server is needed on this machine; it uses ssh, openssl and systemd,
-# which the tool needs anyway. Re-running it upgrades and keeps the data folder and every account.
+# which the tool needs anyway. Re-running it upgrades: the data folder and every account stay, and the options
+# given the first time are read back from the installed unit, so a plain "sudo ./f5-cert-push-gui-install.sh" is enough.
+#
+# On a new machine nothing has to exist beforehand: without a configuration it makes a starter one, in a folder that
+# belongs to the service account, so the BIG-IPs, certificates and deployments can all be set up in the browser.
 #
 # Options:
 #   --from DIR        folder holding f5-cert-push-gui-linux-ARCH and SHA256SUMS (no internet needed)
 #   --url URL         where to download from (default: the latest GitHub release of lothortech/f5-cert-push)
 #   --tool FILE       f5-cert-push.sh  (default: next to this script, /opt/f5-cert-push, /usr/local/bin)
-#   --config FILE     the tool's configuration (default /etc/f5-cert-push/f5-cert-push.conf, else /etc/f5-cert-push.conf)
+#   --config FILE     the tool's configuration (default /etc/f5-cert-push/f5-cert-push.conf, else /etc/f5-cert-push.conf);
+#                     made if it does not exist
+#   --own-config      hand an existing configuration (and its folder) that belongs to root to the service account, so
+#                     the web interface can read and save it. cron and certbot jobs that use it must then run as that
+#                     account, not as root: see gui/README.md, "With cron and certbot"
 #   --user NAME       service account (default f5gui)
 #   --data DIR        data folder (default /var/lib/f5-cert-push-gui)
 #   --rw PATH         one more folder the service may write (repeatable); the backup folder, the folders of the
@@ -44,7 +52,7 @@ die() { echo "$PROG: $*" >&2; exit 1; }
 info() { echo "==> $*" >&2; }
 warn() { echo "    warning: $*" >&2; }
 
-from="" url="$DEFAULT_URL" tool="" config="" svc_user="f5gui" data="/var/lib/f5-cert-push-gui"
+from="" url="$DEFAULT_URL" tool="" config="" svc_user="" data="" own_config=0
 rw_extra=() grant_backups="" do_init=1 do_start=1 uninstall=0 purge=0 stage=""
 
 while (($#)); do
@@ -53,6 +61,7 @@ while (($#)); do
     --url) url="${2:?--url needs an address}"; shift 2 ;;
     --tool) tool="${2:?--tool needs a file}"; shift 2 ;;
     --config) config="${2:?--config needs a file}"; shift 2 ;;
+    --own-config) own_config=1; shift ;;
     --user) svc_user="${2:?--user needs a name}"; shift 2 ;;
     --data) data="${2:?--data needs a folder}"; shift 2 ;;
     --rw) rw_extra+=("${2:?--rw needs a folder}"); shift 2 ;;
@@ -62,10 +71,31 @@ while (($#)); do
     --uninstall) uninstall=1; shift ;;
     --purge) purge=1; shift ;;
     --stage) stage="${2:?--stage needs a folder}"; shift 2 ;;
-    -h|--help) sed -n '2,32p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n '2,/^set -euo/p' "${BASH_SOURCE[0]}" | sed -n 's/^# \{0,1\}//p'; exit 0 ;;
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
+
+[[ -z "$stage" ]] || { stage="${stage%/}"; [[ "$stage" == /* ]] || die "--stage must be an absolute path"; }
+# R is the root of everything that is written: empty on a real install.
+R="$stage"
+bin="$R/usr/local/bin/$BIN_NAME"
+unit="$R/etc/systemd/system/$UNIT_NAME"
+
+# An installed unit (written by root) remembers the options of the first run; one given now wins.
+old_rw=""
+if [[ -f "$unit" ]]; then
+  old_exec="$(sed -n 's/^ExecStart=//p' "$unit" | head -n 1) "
+  old_arg() { [[ "$old_exec" =~ \ $1\ ([^\ ]+)\  ]] && printf '%s' "${BASH_REMATCH[1]}"; return 0; }
+  [[ -n "$svc_user" ]] || svc_user="$(sed -n 's/^User=//p' "$unit" | head -n 1)"
+  [[ -n "$data" ]] || data="$(old_arg --data)"
+  [[ -n "$config" ]] || config="$(old_arg --config)"
+  if [[ -z "$tool" ]]; then tool="$(old_arg --script)"; [[ -f "$tool" ]] || tool=""; fi
+  while IFS= read -r p; do [[ -z "$p" ]] || rw_extra+=("$p"); done < <(sed -n 's/^# --rw //p' "$unit")
+  old_rw="$(sed -n 's/^ReadWritePaths=//p' "$unit" | head -n 1)"
+fi
+[[ -n "$svc_user" ]] || svc_user="f5gui"
+[[ -n "$data" ]] || data="/var/lib/f5-cert-push-gui"
 
 [[ "$svc_user" =~ ^[a-z_][a-z0-9_-]{0,30}$ ]] || die "the service account name must be lower-case letters, digits, _ or -"
 safe_path() { [[ "$1" =~ ^/[A-Za-z0-9._/+@=,:~-]+$ && ${#1} -le 300 && "$1" != *..* && "$1" != *//* ]]; }
@@ -80,12 +110,8 @@ forbidden_tree() {
 safe_path "$data" || die "--data must be an absolute path of plain characters"
 [[ "$data" != / ]] || die "--data cannot be /"
 for p in ${rw_extra[@]+"${rw_extra[@]}"}; do safe_path "$p" || die "--rw $p: use an absolute path of plain characters"; done
-[[ -z "$stage" ]] || { stage="${stage%/}"; [[ "$stage" == /* ]] || die "--stage must be an absolute path"; }
+[[ "$svc_user" != root ]] || die "the web interface must not run as root: give --user another account"
 
-# R is the root of everything that is written: empty on a real install.
-R="$stage"
-bin="$R/usr/local/bin/$BIN_NAME"
-unit="$R/etc/systemd/system/$UNIT_NAME"
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 if [[ -z "$stage" && $EUID -ne 0 ]]; then die "run this as root (sudo)"; fi
@@ -118,7 +144,7 @@ case "$(uname -m)" in
 esac
 [[ "$(uname -s)" == Linux ]] || die "this installer is for Linux"
 need sha256sum; need install; need ssh; need openssl
-[[ -n "$stage" ]] || need systemctl
+[[ -n "$stage" ]] || { need systemctl; need runuser; }
 
 # ---- the tool and its configuration ---------------------------------------
 if [[ -z "$tool" ]]; then
@@ -175,31 +201,97 @@ if [[ -z "$stage" ]]; then
     useradd --system --user-group --home-dir "$data" --no-create-home --shell "$nologin" --comment "f5-cert-push web interface" "$svc_user"
     info "created the account $svc_user"
   fi
-  install -d -m 0700 -o "$svc_user" -g "$svc_user" "$data"
+  svc_group="$(id -gn "$svc_user")"
+  install -d -m 0700 -o "$svc_user" -g "$svc_group" "$data"
+  svc_home="$(getent passwd "$svc_user" | cut -d: -f6)"
+  [[ "$svc_home" == "$data" ]] || warn "the home folder of $svc_user is $svc_home, not $data: ssh looks for pinned host keys in the home folder, so set it with: usermod --home $data $svc_user"
+  as_svc() { (cd / && runuser -u "$svc_user" -- "$@"); }
+  as_svc test -r "$tool" && as_svc test -x "$tool" || die "$svc_user cannot run $tool (a home folder is usually closed to other accounts). Put the files where it can, for example: cp -r $(dirname "$tool") /opt/f5-cert-push && chmod 755 /opt/f5-cert-push /opt/f5-cert-push/*.sh   then run the installer there"
+  [[ ! -f "$sort_script" ]] || as_svc test -r "$sort_script" || warn "$svc_user cannot read $sort_script: certificate uploads will not work (chmod 755 $sort_script)"
 else
   install -d -m 0700 "$R$data"
+fi
+
+# ---- the configuration ------------------------------------------------------
+cdir="$(dirname "$config")"
+# Is the configuration's folder for the configuration only? Then it may be handed over; /etc/ssh, say, may not.
+folder_is_ours() {
+  local f b; b="$(basename "$config")"
+  [[ -d "$cdir" && ! -L "$cdir" && "$(realpath -e -- "$cdir")" == "$cdir" ]] || return 1
+  while IFS= read -r f; do
+    case "$f" in "$b"|"$b.bak."[0-9]|"$(basename "$b" .conf).conf.example"|certs) ;; *) return 1 ;; esac
+  done < <(ls -A -- "$cdir")
+}
+own_folder_msg="keep the configuration in a folder of its own, for example --config /etc/f5-cert-push/f5-cert-push.conf"
+if [[ -z "$stage" && ! -e "$config" && ! -L "$config" ]]; then
+  if [[ -e "$cdir" || -L "$cdir" ]]; then
+    folder_is_ours || die "$config does not exist and $cdir holds other things: $own_folder_msg"
+  else
+    install -d -m 0750 "$cdir"
+  fi
+  # where the tool keeps its backups: a folder of the service account's, never one that something else uses
+  bdir="$data/backups"
+  for b in /var/backups/f5-cert-push /var/backups/f5-cert-push-gui; do
+    if [[ ! -e "$b" && ! -L "$b" ]]; then install -d -m 0700 -o "$svc_user" -g "$svc_group" "$b"; bdir="$b"; break; fi
+    if [[ -d "$b" && ! -L "$b" && "$(stat -c %U "$b")" == "$svc_user" ]]; then bdir="$b"; break; fi
+  done
+  chown -h "$svc_user:$svc_group" "$cdir"
+  # shellcheck disable=SC2016   # $1 is for the inner sh
+  as_svc sh -c 'umask 077; set -C; cat >"$1"' sh "$config" <<CONF || die "could not make $config"
+# f5-cert-push configuration, kept by the web interface (account $svc_user).
+# Add BIG-IPs, certificates and deployments in the browser. Reference: docs/CONFIGURATION.md
+# Jobs from cron or certbot that use this file must run as $svc_user, not as root: see gui/README.md.
+[defaults]
+backup_dir_local = $bdir
+lock_dir = $data/locks
+CONF
+  info "made a starter configuration, $config (backups go to $bdir)"
+elif ((own_config)) && [[ -z "$stage" ]]; then
+  [[ "$cdir" != /etc ]] || die "--own-config: $config is directly in /etc. Move it to /etc/f5-cert-push/ and give that path with --config"
+  if [[ "$(stat -c %U "$cdir")" != "$svc_user" || "$(stat -c %U "$config")" != "$svc_user" ]]; then
+    folder_is_ours || die "--own-config: $cdir holds other things than the configuration: $own_folder_msg"
+    [[ -f "$config" && ! -L "$config" && "$(stat -c %h "$config")" == 1 ]] || die "--own-config: $config must be a plain file, not a link"
+    # Files first, the folder last: until then only its present owner can change what is in it.
+    case "$(stat -c %U "$cdir")" in root|"$svc_user") ;; *) die "--own-config: $cdir belongs to neither root nor $svc_user" ;; esac
+    for f in "$config" "$config.bak.1" "$config.bak.2"; do
+      [[ ! -f "$f" || -L "$f" ]] || { chown -h "$svc_user:$svc_group" "$f"; }
+    done
+    [[ ! -d "$cdir/certs" || -L "$cdir/certs" || "$(stat -c %U "$cdir/certs")" != root ]] ||
+      find -P "$cdir/certs" -xdev \( -type d -o -type f -links 1 \) -exec chown -h "$svc_user:$svc_group" {} +   # no links of any kind
+    chown -h "$svc_user:$svc_group" "$cdir"
+    as_svc chmod u+rwx "$cdir"; as_svc chmod 0600 "$config"
+    info "the configuration now belongs to $svc_user"
+    echo "    note: root refuses to use it from now on. Jobs in cron or certbot that use $config must run as $svc_user: see \"With cron and certbot\" in gui/README.md." >&2
+  fi
 fi
 
 # ---- the paths the service may write ---------------------------------------
 declare -A rw=()
 rw["$data"]=1
 tooldir_note=""
+cfg_folder="$cdir"
+if [[ "$cdir" == /etc ]]; then
+  tooldir_note="the configuration is directly in /etc, so the web editor cannot save it (the service may not write /etc). Move it to /etc/f5-cert-push/ and run this again."
+else
+  rw["$cdir"]=1
+fi
+cfg_backups=""
 if [[ -f "$config" ]]; then
-  cdir="$(dirname "$config")"; cfg_folder="$cdir"
-  if [[ "$cdir" == /etc ]]; then
-    tooldir_note="the configuration is directly in /etc, so the web editor cannot save it (the service may not write /etc). Move it to /etc/f5-cert-push/ and run this again."
+  # asked as the account the file belongs to: the tool, rightly, refuses a file another account can change
+  list_cmd=(env F5_CERT_PUSH_TRIGGER=install "$tool" --config "$config" --list --json)
+  if [[ -z "$stage" && "$(stat -c %U "$config")" == "$svc_user" ]]; then
+    listing="$(as_svc "${list_cmd[@]}" 2>/dev/null || true)"
   else
-    rw["$cdir"]=1
+    listing="$("${list_cmd[@]}" 2>/dev/null || true)"
   fi
-  listing="$(F5_CERT_PUSH_TRIGGER=install "$tool" --config "$config" --list --json 2>/dev/null || true)"
+  [[ "$listing" == *'"backup_dir_local"'* ]] || warn "the tool could not read $config, so the folders it names are not in the service's write list. See: $tool --config $config --validate"
+  cfg_backups="$(printf '%s' "$listing" | grep -o '"backup_dir_local":"[^"]*"' | head -n 1 | sed 's/^[^:]*:"//; s/"$//' || true)"
   while IFS= read -r p; do
     [[ -n "$p" ]] || continue
     if safe_path "$p"; then rw["$p"]=1; else warn "left out a folder with unusual characters: $p"; fi
   done < <(printf '%s' "$listing" | grep -o '"backup_dir_local":"[^"]*"' | sed 's/^[^:]*:"//; s/"$//'
            printf '%s' "$listing" | grep -oE '"(cert|key|chain|fullchain)":"/[^"]*"' | sed -E 's/^[^:]*:"//; s/"$//' | while IFS= read -r f; do dirname "$f"; done)
   # the folder that holds the key to the BIG-IPs and the known_hosts file are only read, not written
-else
-  warn "the configuration $config does not exist yet; the folders it names are not added to the service's write list"
 fi
 for p in ${rw_extra[@]+"${rw_extra[@]}"}; do rw["$p"]=1; done
 # Only what the person running this script named (--data, --rw) and the configuration's own folder are taken as they
@@ -208,6 +300,7 @@ for p in "${!rw[@]}"; do
   [[ "$p" == "$data" || "$p" == "${cfg_folder:-/nonexistent}" ]] && continue
   keep=0; for e in ${rw_extra[@]+"${rw_extra[@]}"}; do [[ "$e" == "$p" ]] && keep=1; done
   ((keep)) && continue
+  [[ "$p" != "$data"/* && ( "$cdir" == /etc || "$p" != "$cdir"/* ) ]] || { unset 'rw[$p]'; continue; }   # already inside a folder that is on the list
   # the path must be what it says it is (no link anywhere in it) and outside the system trees
   real="$(realpath -m -- "$p" 2>/dev/null || true)"
   if [[ "$real" != "$p" ]]; then
@@ -221,14 +314,22 @@ done
 rwlist=""
 for p in $(printf '%s\n' "${!rw[@]}" | sort); do rwlist+=" -$p"; done   # "-" = ignore a folder that does not exist yet
 rwlist="${rwlist# }"
+for p in $old_rw; do
+  p="${p#-}"; covered=0
+  for q in "${!rw[@]}"; do [[ "$p" == "$q" || "$p" == "$q"/* ]] && covered=1; done
+  ((covered)) || warn "$p was in the service's write list and is not any more (the configuration does not name it now); keep it with --rw $p"
+done
 
 # ---- the unit ---------------------------------------------------------------
 exec_line="$bin"; [[ -z "$stage" ]] || exec_line="/usr/local/bin/$BIN_NAME"
 exec_line+=" serve --data $data --script $tool --config $config"
 [[ ! -f "$sort_script" ]] || exec_line+=" --sort-script $sort_script"
 install -d -m 0755 "$(dirname "$unit")" "$(dirname "$bin")"
+rw_marks=""
+for p in $(printf '%s\n' ${rw_extra[@]+"${rw_extra[@]}"} | sort -u); do rw_marks+="# --rw $p"$'\n'; done
 cat >"$unit.new" <<UNIT
-[Unit]
+# Written by $PROG, which reads its options back from here at the next run.
+${rw_marks}[Unit]
 Description=f5-cert-push web interface
 Documentation=https://github.com/lothortech/f5-cert-push
 After=network-online.target
@@ -237,7 +338,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=$svc_user
-Group=$svc_user
+Group=${svc_group:-$svc_user}
 ExecStart=$exec_line
 Environment=HOME=$data
 Restart=on-failure
@@ -289,8 +390,8 @@ $data/audit.log {
     missingok
     notifempty
     copytruncate
-    su $svc_user $svc_user
-    create 0600 $svc_user $svc_user
+    su $svc_user ${svc_group:-$svc_user}
+    create 0600 $svc_user ${svc_group:-$svc_user}
 }
 ROT
   chmod 0644 "$logrotate_conf"
@@ -317,9 +418,11 @@ check_read() {  # check_read FILE WHAT
     runuser -u "$svc_user" -- test -r "$1" 2>/dev/null || warn "$svc_user cannot read $2 ($1). The tool runs as that account, so give it access (for example a group or: setfacl -m u:$svc_user:r $1)."
   fi
 }
-check_read "$tool" "the tool"
 check_read "$config" "the configuration"
 if [[ -f "$config" ]]; then
+  if [[ "$cdir" != /etc ]] && ! as_svc test -w "$cdir"; then
+    warn "$cdir belongs to $(stat -c %U "$cdir"), so the web interface cannot save the configuration. To let it: run this again with --own-config (jobs in cron or certbot must then run as $svc_user: see gui/README.md)"
+  fi
   while IFS= read -r k; do check_read "$k" "an SSH key named in the configuration"; done < <(grep -E '^[[:space:]]*ssh_key[[:space:]]*=' "$config" | sed -E 's/^[^=]*=[[:space:]]*//; s/[[:space:]]+$//' | sort -u)
 fi
 if [[ -n "$grant_backups" ]]; then
@@ -350,7 +453,13 @@ if [[ -n "$grant_backups" ]]; then
   info "gave $svc_user access to $bdir (the folder itself, the run records in it, and what root, cron and certbot create there later; older backup folders keep their own access)"
   echo "    note: the tool writes run records mode 0600, which an ACL cannot open up. Put   run_record_mode = 0640   in [defaults] of $config so records written by root, cron and certbot can be read." >&2
 fi
-echo "    note: runs started by cron or certbot (root) and by the GUI (the service account) use different lock folders unless the configuration sets 'lock_dir' to one folder both may write." >&2
+if [[ -n "$cfg_backups" ]] && ! as_svc test -w "$cfg_backups"; then
+  if [[ -e "$cfg_backups" ]]; then
+    warn "$svc_user cannot write to the backup folder $cfg_backups, and the tool deploys nothing it cannot back up. Give it access: run this again with --grant-backups $cfg_backups"
+  else
+    warn "the backup folder $cfg_backups does not exist, and the tool deploys nothing it cannot back up. Make it: install -d -m 0700 -o $svc_user -g $svc_group $cfg_backups   (then: systemctl restart $UNIT_NAME)"
+  fi
+fi
 
 # ---- start --------------------------------------------------------------------
 systemctl daemon-reload
@@ -388,5 +497,6 @@ cat >&2 <<DONE
 Done. Open http://127.0.0.1:9446/ on this machine (or through an SSH tunnel: ssh -L 9446:127.0.0.1:9446 HOST).
 To reach it from other machines, with HTTPS and an allow-list:
   sudo $BIN_NAME remote enable --listen IP --allow NETWORK --tls self-signed   (then: systemctl restart $UNIT_NAME)
+Next, in the browser: "SSH keys" (add the BIG-IP, make the key, put it there, test the login), then "Configuration".
 Back up $data to keep the accounts. Upgrade: run this script again. Remove: $PROG --uninstall.
 DONE

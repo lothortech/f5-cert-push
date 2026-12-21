@@ -393,6 +393,10 @@ If the virtual servers using the profile change between the plan and the change,
 removes the copy it made; run it again.</p>
 <hr />
 <h2 id="3-automating-renewals-and-monitoring">3. Automating renewals and monitoring</h2>
+<blockquote>
+<p><strong>With the web interface:</strong> if it keeps the configuration (the file belongs to <code>f5gui</code>), the jobs below run as that
+account, not as root. Use the versions in <a href="../gui/README.md#with-cron-and-certbot">its guide</a>.</p>
+</blockquote>
 <h3 id="31-from-certbot">3.1 From certbot</h3>
 <pre><code class="language-bash">#!/usr/bin/env bash
 # /etc/letsencrypt/renewal-hooks/deploy/f5-cert-push.sh   (chmod 750, owned by root)

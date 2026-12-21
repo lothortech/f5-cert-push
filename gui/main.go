@@ -28,7 +28,7 @@ import (
 )
 
 // version is set at build time (gui/build.sh: -ldflags "-X main.version=...").
-var version = "2.5.1"
+var version = "2.5.2"
 
 var usage = `f5-cert-push-gui ` + version + `
 
@@ -52,7 +52,7 @@ Options (serve):
   --listen ADDR  address and port for this run (default from Settings: 127.0.0.1:9446)
   --script FILE  f5-cert-push.sh (default: next to this program, else /opt/f5-cert-push/f5-cert-push.sh)
   --sort-script FILE  f5-cert-sort.sh for certificate uploads (default: next to the tool)
-  --config FILE  the tool's configuration (default /etc/f5-cert-push.conf)
+  --config FILE  the tool's configuration (default /etc/f5-cert-push/f5-cert-push.conf, else /etc/f5-cert-push.conf)
 
 The tool paths can also be kept in DATA/gui.json: {"script": "...", "config": "..."}.
 How the interface is reached (address, allowed sources, HTTPS, sessions) is kept in DATA/settings.json; change it
@@ -341,7 +341,7 @@ func cmdServe(args []string) error {
 		}
 	}
 	sc := pick(*script, cfg.Script, defScript)
-	cf := pick(*config, cfg.Config, "/etc/f5-cert-push.conf")
+	cf := pick(*config, cfg.Config, defaultConfig())
 	if !fileExists(sc) {
 		return fmt.Errorf("the tool %s does not exist (--script)", sc)
 	}
@@ -415,6 +415,15 @@ func cmdServe(args []string) error {
 		return err
 	}
 	return nil
+}
+
+// defaultConfig is where the installer puts the configuration, or the older place when only that one exists.
+func defaultConfig() string {
+	const own, old = "/etc/f5-cert-push/f5-cert-push.conf", "/etc/f5-cert-push.conf"
+	if !fileExists(own) && fileExists(old) {
+		return old
+	}
+	return own
 }
 
 func fileExists(p string) bool { _, err := os.Stat(p); return err == nil }

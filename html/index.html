@@ -40,7 +40,7 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 <tbody>
 <tr>
 <td>Version</td>
-<td>2.5.1</td>
+<td>2.5.2</td>
 </tr>
 <tr>
 <td>What it is</td>
@@ -353,8 +353,11 @@ A run stopped by a signal exits 130 unless a deployment had something worse to r
 then confirm), backups and rollback, profile renaming, a configuration editor, an SSH key wizard, accounts and
 roles, an audit log, and notifications (a list, a banner, and optional webhook, syslog and email). It runs the
 scripts with a fixed list of actions; it does not replace them, and cron and certbot keep working without it.</p>
-<pre><code>sudo ./f5-cert-push-gui-install.sh --config /etc/f5-cert-push/f5-cert-push.conf
+<pre><code>sudo git clone https://github.com/lothortech/f5-cert-push.git /opt/f5-cert-push
+sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh
 </code></pre>
+<p>On a new server that is all the console work: the BIG-IPs, the SSH key, the configuration, the certificates and the
+deployments are then set up in the browser.</p>
 <p>It listens on <code>127.0.0.1:9446</code> only until the manager enables remote access, which needs an allow-list and HTTPS.
 See <a href="../gui/README.md">gui/README.md</a> to install and operate it, and <a href="../gui/SECURITY.md">gui/SECURITY.md</a> for what it
 protects and what it does not (no second factor yet; read it before exposing it).</p>

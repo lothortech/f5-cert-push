@@ -3,6 +3,7 @@
 package web
 
 import (
+	"context"
 	"encoding/json"
 	"html"
 	"net/url"
@@ -348,5 +349,88 @@ func TestDraftAndUnwritableFolder(t *testing.T) {
 	os.Chmod(dir, 0o700)
 	if e.readConf(t) != orig || e.readBak("1") != "" {
 		t.Error("a failed save changed something")
+	}
+}
+
+// A new machine's configuration holds only [defaults]: a BIG-IP, a certificate and a deployment can each be added
+// with the form alone, from the SSH keys page (the first one) and the Configuration page.
+func TestFirstBigIPFromTheForms(t *testing.T) {
+	e := setup(t)
+	os.WriteFile(e.conf, []byte("[defaults]\nkeep = 4\n"), 0o600)
+	c, tok := user(t, e, "mgr", pwM)
+	for i, add := range []struct {
+		page string
+		v    url.Values
+		want string
+	}{
+		{"/ssh", url.Values{"new_kind": {"f5"}, "new_name": {"a"}, "new_key": {"host"}, "new_val": {"192.0.2.10"}}, "[f5:a]\nhost = 192.0.2.10\n"},
+		{"/config", url.Values{"new_kind": {"cert"}, "new_name": {"w"}, "new_key": {"cert", "key", "", "chain"}, "new_val": {"/c/w/cert.pem", "/c/w/privkey.pem", "", "/c/w/chain.pem"}},
+			"[cert:w]\ncert = /c/w/cert.pem\nkey = /c/w/privkey.pem\nchain = /c/w/chain.pem\n"},
+	} {
+		page := body(mustGet(t, c, e.ts.URL+add.page))
+		m := sumRx.FindStringSubmatch(page)
+		if m == nil || !strings.Contains(page, `name="new_key"`) || !strings.Contains(page, `name="new_val"`) {
+			t.Fatalf("%d: %s has no form to add a section: %s", i, add.page, page)
+		}
+		add.v.Set("csrf", tok)
+		add.v.Set("sum", m[1])
+		b := body(e.post(t, c, "/config/propose", add.v))
+		pm := planRx.FindStringSubmatch(b)
+		if pm == nil {
+			t.Fatalf("%d: refused: %s", i, b)
+		}
+		body(e.post(t, c, "/confirm", url.Values{"csrf": {tok}, "plan": {pm[1]}}))
+		if got := e.readConf(t); !strings.Contains(got, add.want) {
+			t.Errorf("%d: saved %q, want %q", i, got, add.want)
+		}
+	}
+	sum := sumRx.FindStringSubmatch(body(mustGet(t, c, e.ts.URL+"/config")))[1]
+	if r := e.post(t, c, "/config/propose", url.Values{"csrf": {tok}, "sum": {sum}, "new_kind": {"f5"}, "new_name": {"b"}, "new_key": {"host"}, "new_val": {"x\n[deploy:evil]"}}); r.StatusCode != 400 {
+		t.Errorf("a line break in a new setting: %d", r.StatusCode)
+	}
+}
+
+func TestDraftCertificatesGoBesideTheConfiguration(t *testing.T) {
+	e := setup(t)
+	c, _ := user(t, e, "mgr", pwM)
+	d := filepath.Join(e.data, "drafts")
+	os.MkdirAll(d, 0o700)
+	text := "# Put this certificate's files in " + d + "/certs/incoming/w/ as cert.pem\n[cert:w]\ncert = " + d + "/certs/incoming/w/cert.pem\n"
+	os.WriteFile(filepath.Join(d, "draft-20261221T000000Z.conf"), []byte(text), 0o600)
+	b := html.UnescapeString(body(mustGet(t, c, e.ts.URL+"/config/raw?draft=draft-20261221T000000Z.conf")))
+	if strings.Contains(b, d+"/certs") || !strings.Contains(b, "cert = "+filepath.Join(filepath.Dir(e.conf), "certs", "w", "cert.pem")) {
+		t.Errorf("draft: %s", b)
+	}
+}
+
+func TestUploadToAFolderTheServiceCannotWrite(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root ignores directory permissions")
+	}
+	e := setup(t)
+	c, tok := user(t, e, "mgr", pwM)
+	os.MkdirAll(e.dest, 0o700)
+	os.Chmod(e.dest, 0o500)
+	defer os.Chmod(e.dest, 0o700)
+	if b := body(mustGet(t, c, e.ts.URL+"/certs")); !strings.Contains(b, "cannot write to "+e.dest) {
+		t.Errorf("the page does not say so: %s", b)
+	}
+	if r := e.upload(t, c, map[string]string{"csrf": tok, "name": "c"}, map[string][]byte{"a": []byte("x")}); r.StatusCode != 400 || !strings.Contains(body(r), "cannot write to") {
+		t.Errorf("upload: %d", r.StatusCode)
+	}
+}
+
+func TestNothingToCheckIsNotAnAlert(t *testing.T) {
+	e := setup(t)
+	list := `{"schema":1,"status":"ok","exit_code":0,"deployments":[{"name":"d","enabled":false}]}`
+	if err := os.WriteFile(e.srv.Runner.Script, []byte("#!/bin/sh\necho \"$*\" >>"+e.log+"\necho '"+list+"'\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if !e.srv.runScheduled(context.Background()) || len(e.srv.Notify.Active(true)) != 0 || strings.Contains(e.calls(t), "--check") {
+		t.Errorf("scheduled check: alerts %v, ran %s", e.srv.Notify.Active(true), e.calls(t))
+	}
+	c, tok := user(t, e, "usr", pwU)
+	if r := e.post(t, c, "/check", url.Values{"csrf": {tok}}); r.StatusCode != 409 || !strings.Contains(body(r), "nothing to check yet") {
+		t.Errorf("check by hand: %d", r.StatusCode)
 	}
 }

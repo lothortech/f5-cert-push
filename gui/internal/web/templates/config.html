@@ -33,7 +33,11 @@
   <section class="card">
     <h2>Add a section</h2>
     <p><select name="new_kind"><option value="">(none)</option><option>f5</option><option>cert</option><option>deploy</option></select>
-      : <input name="new_name" placeholder="name" maxlength="64" size="22"> <small>It is added empty at the end; add its settings above in the same step, naming the new section there.</small></p>
+      : <input name="new_name" placeholder="name" maxlength="64" size="22"></p>
+    {{range $i := (list 6)}}
+    <p><input name="new_key" placeholder="setting" maxlength="64" size="22"> = <input name="new_val" placeholder="value" maxlength="400" size="48"></p>
+    {{end}}
+    <p><small><strong>f5</strong> needs <code>host</code>. <strong>cert</strong> needs <code>cert</code>, <code>key</code> and usually <code>chain</code>; to upload the files here, use <code>{{.Data.CertDir}}/NAME/cert.pem</code>, <code>privkey.pem</code> and <code>chain.pem</code>. <strong>deploy</strong> needs <code>f5</code>, <code>cert</code> and <code>profile</code>.</small></p>
   </section>
   <button type="submit">Review the change</button>
 </form>

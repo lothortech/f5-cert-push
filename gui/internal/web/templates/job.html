@@ -19,8 +19,12 @@
     {{template "results" .Data.Job}}
     {{if and .Data.Env (eq .Data.Env.Status "ok")}}
     <section class="card">
+      {{if .Data.Draft}}
       <p>A draft configuration was written from what is on the BIG-IP. It is a separate file: nothing is changed until you review it and confirm.</p>
-      <p><a href="/config/raw?draft={{base .Data.Params.path}}">Open the draft in the editor</a></p>
+      <p><a href="/config/raw?draft={{.Data.Draft}}">Open the draft in the editor</a></p>
+      {{else}}
+      <p>There was nothing to draft: every profile on this BIG-IP either has a deployment already or still uses the BIG-IP's default certificate (those are left out on purpose). To give such a profile its first certificate, add a <code>cert</code> and a <code>deploy</code> section on the <a href="/config">Configuration</a> page.</p>
+      {{end}}
     </section>
     {{end}}
   {{else if eq .Data.Action "backups"}}

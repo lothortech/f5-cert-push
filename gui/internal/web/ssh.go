@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"time"
 
@@ -92,14 +93,17 @@ type sshView struct {
 	Rows []sshRow
 	Err  string
 	Host string // this server's name, for the key comment
+	Sum  string // the configuration's checksum, for the "Add a BIG-IP" form
 }
 
 func (s *Server) getSSH(w http.ResponseWriter, r *http.Request, ss *session) {
 	v := sshView{Keys: sshkey.List(s.keyDir())}
 	v.Host, _ = os.Hostname()
-	f5s, _, err := s.f5s()
+	f5s, cur, err := s.f5s()
 	if err != nil {
 		v.Err = err.Error()
+	} else {
+		v.Sum = conf.Checksum(cur)
 	}
 	for _, f := range f5s {
 		row := sshRow{F5: f}
@@ -134,6 +138,21 @@ type keyView struct {
 	Err     string
 }
 
+// authorizeCommand is the console command with this service's own folder and configuration, so it works as it is
+// pasted wherever they are.
+func (s *Server) authorizeCommand(f5, key string) string {
+	return fmt.Sprintf("sudo f5-cert-push-gui authorize-key --data %s --config %s --f5 %s --key %s", shellWord(s.DataDir), shellWord(s.confPath()), f5, key)
+}
+
+var plainWord = regexp.MustCompile(`^[A-Za-z0-9._/+@=,:~-]+$`)
+
+func shellWord(s string) string {
+	if plainWord.MatchString(s) {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
+}
+
 // getSSHKey shows the public key, the exact line and command to put it on a BIG-IP by hand, and the
 // console command for "do it for me".
 func (s *Server) getSSHKey(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -147,14 +166,14 @@ func (s *Server) getSSHKey(w http.ResponseWriter, r *http.Request, ss *session) 
 	v.Bigips, _, _ = s.f5s()
 	if v.F5 != "" {
 		if f, _, err := s.f5(v.F5); err == nil {
-			v.CLI = fmt.Sprintf("sudo f5-cert-push-gui authorize-key --f5 %s --key %s", f.Name, k.Name)
+			v.CLI = s.authorizeCommand(f.Name, k.Name)
 		}
 	} else if len(v.Bigips) > 0 {
 		var names []string
 		for _, b := range v.Bigips {
 			names = append(names, b.Name)
 		}
-		v.CLI = "sudo f5-cert-push-gui authorize-key --f5 " + names[0] + " --key " + k.Name
+		v.CLI = s.authorizeCommand(names[0], k.Name)
 	}
 	s.render(w, "ssh-key", http.StatusOK, s.pageFor(ss, "Put the key on a BIG-IP", v))
 }

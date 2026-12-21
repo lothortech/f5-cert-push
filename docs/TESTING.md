@@ -73,7 +73,7 @@ profiles, `server_profile` lines, three active `verify` lines), and `--rename-pr
 verified copy, the one-transaction move and the undo script, nothing changed when the virtual servers are not
 the planned ones, the copy removed when the move fails, and the command-line refusals.
 
-## Testing the web front end (`gui/`, in development)
+## Testing the web front end (`gui/`)
 
 Needs Go 1.27 and Linux. `cd gui && go vet ./... && go test ./...` covers the accounts (password policy,
 hashing, roles, lockout), the runner (fixed arguments, name rules, one slow action at a time, timeouts, output
@@ -86,7 +86,19 @@ The configuration editor is covered by `gui/internal/conf` (round trip is byte-e
 restore, stale pages, unwritable folder); `e2e.sh` also saves a change and refuses a bad one through the real tool's
 `--validate`, on a copy of the configuration.
 
-The installer is tested by `gui/tests/install-test.sh` (33 checks in `--stage` mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps `.prev` and the data, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with `--purge`. `run_record_mode` has its own case in `tests/regress.sh`.
+The installer is tested by `gui/tests/install-test.sh` (39 checks in `--stage` mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps `.prev` and the data, a re-run without options, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with `--purge`. `run_record_mode` has its own case in `tests/regress.sh`.
+
+`gui/tests/e2e-install.sh` is a new server from start to finish, as root on a machine with systemd: it runs the installer with
+no configuration, does everything else through the pages of the real, hardened service (add the BIG-IPs, key, `authorize-key`,
+pinning, login test, configuration, upload, dry run, deploy, check, draft, rollback), runs a real cron job and the certbot hook,
+upgrades without options, tries `--own-config` and remote access, and uninstalls. The BIG-IPs are the emulated pair of
+`tests/sim` behind a real SSH server (`gui/tests/simssh`), so nothing on the network is touched. It uses its own account and
+folders, refuses to run where the interface is installed, and removes what it made:
+
+```bash
+cd gui && ./build.sh --version test --arch amd64 --out /tmp/dist && CGO_ENABLED=0 go build -o /tmp/simssh ./tests/simssh && cd ..
+sudo F5_TEST_CONFIRM=yes gui/tests/e2e-install.sh /tmp/dist /tmp/simssh
+```
 
 Notifications are covered by `gui/internal/notify` (one alert per condition, reminders that replace the last entry, resolve, the three channels against a fake webhook, syslog and SMTP server, validation and secrets) and by the web tests (`notifications_test.go`, `notifysrc_test.go`: what each tool result turns into, the pages, roles, the banner, the settings form and the test buttons).
 

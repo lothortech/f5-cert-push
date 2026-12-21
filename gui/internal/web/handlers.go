@@ -3,6 +3,8 @@ package web
 import (
 	"errors"
 	"net/http"
+	"os"
+	"path/filepath"
 	"time"
 
 	"github.com/lothortech/f5-cert-push/gui/internal/notify"
@@ -107,6 +109,10 @@ func (s *Server) getDashboard(w http.ResponseWriter, r *http.Request, ss *sessio
 }
 
 func (s *Server) postCheck(w http.ResponseWriter, r *http.Request, ss *session) {
+	if env, err := s.loadList(r.Context()); err == nil && !env.anyEnabled() {
+		s.refuse(w, ss, http.StatusConflict, "There is nothing to check yet: no deployment in the configuration is enabled (enabled = yes).")
+		return
+	}
 	s.start(w, r, ss, "check", nil)
 }
 
@@ -128,6 +134,7 @@ type jobView struct {
 	Job
 	Plan   *plan // the plan this job is the dry run of, when it may be confirmed now
 	Config string
+	Draft  string // the name of the draft this job wrote, when it wrote one
 }
 
 func (s *Server) getJob(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -139,6 +146,11 @@ func (s *Server) getJob(w http.ResponseWriter, r *http.Request, ss *session) {
 		return
 	}
 	v := jobView{Job: j, Config: s.Runner.Config}
+	if p := j.Params["path"]; j.Action == "draft" && j.Done && p != "" {
+		if _, err := os.Stat(p); err == nil {
+			v.Draft = filepath.Base(p)
+		}
+	}
 	if j.PlanID != "" && j.Done && ss.Role.CanRun() {
 		if pl, ok := s.plans.get(j.PlanID, s.now()); ok && pl.User == ss.User && pl.Ready && !pl.Used {
 			v.Plan = &pl

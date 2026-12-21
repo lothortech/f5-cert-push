@@ -68,7 +68,7 @@ func TestMakingKeys(t *testing.T) {
 	secret, _ := os.ReadFile(priv)
 	page := body(mustGet(t, c, e.ts.URL+"/ssh/key?name=main"))
 	if !strings.Contains(page, "ssh-ed25519 ") || !strings.Contains(page, "authorized_keys") || strings.Contains(page, "PRIVATE") ||
-		strings.Contains(page, string(secret[40:80])) || !strings.Contains(page, "authorize-key --f5") || !strings.Contains(page, `data-copy="cmd"`) {
+		strings.Contains(page, string(secret[40:80])) || !strings.Contains(page, "authorize-key --data "+e.data+" --config "+e.conf+" --f5 ") || !strings.Contains(page, `data-copy="cmd"`) {
 		t.Errorf("key page: %s", page)
 	}
 	if list := body(mustGet(t, c, e.ts.URL+"/ssh")); !strings.Contains(list, "SHA256:") || strings.Contains(list, "PRIVATE") {

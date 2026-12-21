@@ -6,7 +6,7 @@
 {{if .Data.Rows}}
 <table>
   <thead><tr><th>Certificate</th><th>Files go to</th></tr></thead>
-  <tbody>{{range .Data.Rows}}<tr><td>{{.Name}}</td><td>{{if .Dest}}<code>{{.Dest}}</code>{{else}}<small>cannot upload: {{.Why}}</small>{{end}}</td></tr>{{end}}</tbody>
+  <tbody>{{range .Data.Rows}}<tr><td>{{.Name}}</td><td>{{if .Dest}}<code>{{.Dest}}</code>{{with .Warn}}<br><small>cannot upload now: {{.}}</small>{{end}}{{else}}<small>cannot upload: {{.Why}}</small>{{end}}</td></tr>{{end}}</tbody>
 </table>
 {{if .Data.Sort}}
 <form method="post" action="/certs" enctype="multipart/form-data" class="card narrow">

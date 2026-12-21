@@ -4,7 +4,7 @@
 
 | | |
 |---|---|
-| Version | 2.5.1 |
+| Version | 2.5.2 |
 | What it is | A command-line tool (Bash) that installs renewed TLS certificates into the client-ssl (and, optionally, server-ssl) profiles of F5 BIG-IP devices over SSH, with backup, verification and automatic rollback |
 | Runs on | A Linux machine (see [System requirements](#system-requirements)); nothing is installed on the BIG-IP |
 | Works with | BIG-IP LTM: a standalone unit, or an active/standby HA pair (tested on 17.1.3.4) |
@@ -178,8 +178,12 @@ roles, an audit log, and notifications (a list, a banner, and optional webhook, 
 scripts with a fixed list of actions; it does not replace them, and cron and certbot keep working without it.
 
 ```
-sudo ./f5-cert-push-gui-install.sh --config /etc/f5-cert-push/f5-cert-push.conf
+sudo git clone https://github.com/lothortech/f5-cert-push.git /opt/f5-cert-push
+sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh
 ```
+
+On a new server that is all the console work: the BIG-IPs, the SSH key, the configuration, the certificates and the
+deployments are then set up in the browser.
 
 It listens on `127.0.0.1:9446` only until the manager enables remote access, which needs an allow-list and HTTPS.
 See [gui/README.md](gui/README.md) to install and operate it, and [gui/SECURITY.md](gui/SECURITY.md) for what it

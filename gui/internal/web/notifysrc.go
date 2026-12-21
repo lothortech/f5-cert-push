@@ -292,6 +292,11 @@ func (s *Server) nextCheck() time.Time {
 // runScheduled runs the check and the certificate validation as the "scheduler" user; false means a run of
 // that kind was already going.
 func (s *Server) runScheduled(ctx context.Context) bool {
+	// a new installation has nothing to check yet: that is not a problem to raise
+	if env, err := s.loadList(ctx); err == nil && !env.anyEnabled() {
+		s.Notify.Update("check", nil)
+		return true
+	}
 	j, err := s.startJob("scheduler", "check", nil, "")
 	if err != nil {
 		return false
