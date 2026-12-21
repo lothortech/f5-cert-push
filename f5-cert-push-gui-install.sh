@@ -249,17 +249,29 @@ CONF
 elif ((own_config)) && [[ -z "$stage" ]]; then
   [[ "$cdir" != /etc ]] || die "--own-config: $config is directly in /etc. Move it to /etc/f5-cert-push/ and give that path with --config"
   if [[ "$(stat -c %U "$cdir")" != "$svc_user" || "$(stat -c %U "$config")" != "$svc_user" ]]; then
-    folder_is_ours || die "--own-config: $cdir holds other things than the configuration: $own_folder_msg"
-    [[ -f "$config" && ! -L "$config" && "$(stat -c %h "$config")" == 1 ]] || die "--own-config: $config must be a plain file, not a link"
-    # Files first, the folder last: until then only its present owner can change what is in it.
+    [[ -d "$cdir" && ! -L "$cdir" ]] || die "--own-config: $cdir must be a folder, not a link"
     case "$(stat -c %U "$cdir")" in root|"$svc_user") ;; *) die "--own-config: $cdir belongs to neither root nor $svc_user" ;; esac
+    # Hold the folder for root alone while its content is looked at and handed over, so nothing in it can be swapped.
+    was="$(stat -c '%u:%g' "$cdir")"; was_mode="$(stat -c %a "$cdir")"
+    chown -h root:root "$cdir"; chmod 0700 "$cdir"
+    give_back() { chmod "$was_mode" "$cdir"; chown -h "$was" "$cdir"; die "--own-config: $1. Nothing was changed"; }
+    folder_is_ours || give_back "$cdir holds other things than the configuration: $own_folder_msg"
     for f in "$config" "$config.bak.1" "$config.bak.2"; do
-      [[ ! -f "$f" || -L "$f" ]] || { chown -h "$svc_user:$svc_group" "$f"; }
+      [[ "$f" == "$config" || -e "$f" || -L "$f" ]] || continue
+      [[ -f "$f" && ! -L "$f" && "$(stat -c %h "$f")" == 1 ]] || give_back "$f must be a plain file, not a link"
     done
-    [[ ! -d "$cdir/certs" || -L "$cdir/certs" || "$(stat -c %U "$cdir/certs")" != root ]] ||
-      find -P "$cdir/certs" -xdev \( -type d -o -type f -links 1 \) -exec chown -h "$svc_user:$svc_group" {} +   # no links of any kind
-    chown -h "$svc_user:$svc_group" "$cdir"
-    as_svc chmod u+rwx "$cdir"; as_svc chmod 0600 "$config"
+    if [[ -e "$cdir/certs" || -L "$cdir/certs" ]]; then
+      [[ -d "$cdir/certs" && ! -L "$cdir/certs" ]] || give_back "$cdir/certs must be a folder, not a link"
+      # another account's folder in there could still change under root's hands
+      odd="$(find -P "$cdir/certs" -type d \( ! -user root -o -perm /022 \) ! -user "$svc_user" -print -quit)"
+      [[ -z "$odd" ]] || give_back "$odd belongs to, or can be written by, another account: chown root and chmod 755 it first"
+      # From the inside out, each file by its name in its own folder, and never a link or a file with a second name.
+      find -P "$cdir/certs" -xdev -depth -user root \( -type d -o -type f -links 1 \) -execdir chown -h "$svc_user:$svc_group" {} \;
+    fi
+    for f in "$config" "$config.bak.1" "$config.bak.2"; do
+      [[ ! -f "$f" ]] || { chmod 0600 "$f"; chown -h "$svc_user:$svc_group" "$f"; }
+    done
+    chmod 0750 "$cdir"; chown -h "$svc_user:$svc_group" "$cdir"
     info "the configuration now belongs to $svc_user"
     echo "    note: root refuses to use it from now on. Jobs in cron or certbot that use $config must run as $svc_user: see \"With cron and certbot\" in gui/README.md." >&2
   fi

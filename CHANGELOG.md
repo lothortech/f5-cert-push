@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.3 (2026-12-21)
+
+Hardening of what 2.5.2 added, from a review of it. These matter if the web interface's account were ever taken
+over: root's commands must then gain it nothing.
+
+- `--own-config`: the installer holds the configuration's folder for root alone while it checks and hands it over, works
+  from the inside out, and refuses links, files with a second name (also the `.bak` files) and certificate folders that
+  another account can write.
+- `authorize-key` run as root: a `known_hosts` file named by the configuration is written with the service account's
+  rights only, as the default one already was (`--known-hosts FILE` still uses yours). A host key that is already
+  pinned in a file the service can write must be confirmed again before a password is sent, and `--fingerprint` is
+  compared even when the key is pinned.
+
 ## 2.5.2 (2026-12-21)
 
 A new server can now be set up through the web interface from start to finish. Setting one up with 2.5.0 or 2.5.1

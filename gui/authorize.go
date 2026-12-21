@@ -33,7 +33,7 @@ func cmdAuthorize(args []string) error {
 	admin := fs.String("admin-key", "", "log in with this private key instead of a password")
 	kh := fs.String("known-hosts", "", "known_hosts file to pin the host key in (default: from the configuration, else the service account's own: DATA/.ssh/known_hosts)")
 	config := fs.String("config", "", "the tool's configuration (with --f5)")
-	fp := fs.String("fingerprint", "", "the host key fingerprint read on the BIG-IP console (SHA256:...), for scripts")
+	fp := fs.String("fingerprint", "", "the host key fingerprint read on the BIG-IP console (SHA256:...), for scripts; for a pair, both in one value")
 	pwStdin := fs.Bool("password-stdin", false, "read the password from one line of standard input")
 	if _, err := parse(fs, args); err != nil {
 		return err
@@ -81,7 +81,6 @@ func cmdAuthorize(args []string) error {
 	default:
 		return errors.New("give --f5 NAME or --host ADDRESS (and --peer ADDRESS for the other unit of a pair)")
 	}
-	defKH, asService := "", false
 	for i := range targets {
 		if *kh != "" {
 			targets[i].KnownHosts = *kh // typed here, at the console: trusted
@@ -91,14 +90,11 @@ func cmdAuthorize(args []string) error {
 			}
 		}
 		if targets[i].KnownHosts == "" {
-			if defKH == "" {
-				p, err := defaultKnownHosts(dataDir(*data))
-				if err != nil {
-					return err
-				}
-				defKH, asService = p, true
+			p, err := defaultKnownHosts(dataDir(*data))
+			if err != nil {
+				return err
 			}
-			targets[i].KnownHosts = defKH
+			targets[i].KnownHosts = p
 		}
 	}
 
@@ -130,7 +126,7 @@ func cmdAuthorize(args []string) error {
 	failed := false
 	for _, t := range targets {
 		fmt.Fprintf(os.Stderr, "== %s (%s:%d)\n", t.label, t.Host, t.Port)
-		if err := pinHostKey(ctx, t.Target, *fp, dataDir(*data), asService && t.KnownHosts == defKH); err != nil {
+		if err := pinHostKey(ctx, t.Target, *fp, dataDir(*data), *kh != ""); err != nil {
 			fmt.Fprintln(os.Stderr, "   not done:", err)
 			failed = true
 			continue
@@ -192,8 +188,10 @@ func readSecret(fromStdin bool, prompt string) (string, error) {
 }
 
 // pinHostKey makes sure the BIG-IP's host key is in known_hosts, asking you to confirm its fingerprint
-// against the BIG-IP's own console first. A key that is already pinned is just checked.
-func pinHostKey(ctx context.Context, t sshkey.Target, given, data string, asService bool) error {
+// against the BIG-IP's own console first. A key that is already pinned is just checked, with one exception: when root
+// runs this, a file the service account can write is no proof of what the console showed, so it is asked again before
+// anything is sent. typed: the file was named on this command line; any other is written with the service's rights only.
+func pinHostKey(ctx context.Context, t sshkey.Target, given, data string, typed bool) error {
 	key, err := sshkey.ScanHostKey(ctx, t.Host, t.Port, 15*time.Second)
 	if err != nil {
 		return fmt.Errorf("cannot reach %s:%d: %w", t.Host, t.Port, err)
@@ -203,14 +201,15 @@ func pinHostKey(ctx context.Context, t sshkey.Target, given, data string, asServ
 	if err != nil {
 		return err
 	}
-	switch st {
-	case "pinned":
+	pinned := st == "pinned"
+	switch {
+	case pinned && given == "" && (typed || os.Geteuid() != 0):
 		fmt.Fprintf(os.Stderr, "   host key already pinned (%s)\n", fpr)
 		return nil
-	case "changed":
+	case st == "changed":
 		return fmt.Errorf("the host key CHANGED: %s is not the pinned one. Do not continue; if the BIG-IP was reinstalled, remove its old line from %s first", fpr, t.KnownHosts)
 	}
-	fmt.Fprintf(os.Stderr, "   the BIG-IP presents this host key, not yet trusted:\n     %s\n   On the BIG-IP console run:  for f in /config/ssh/ssh_host_*_key.pub /etc/ssh/ssh_host_*_key.pub; do [ -f $f ] && ssh-keygen -lf $f; done\n", fpr)
+	fmt.Fprintf(os.Stderr, "   the BIG-IP presents this host key%s:\n     %s\n   On the BIG-IP console run:  for f in /config/ssh/ssh_host_*_key.pub /etc/ssh/ssh_host_*_key.pub; do [ -f $f ] && ssh-keygen -lf $f; done\n", map[bool]string{true: " (pinned before; confirm it once more)", false: ", not yet trusted"}[pinned], fpr)
 	answer := given
 	if answer == "" {
 		if !term.IsTerminal(int(os.Stdin.Fd())) {
@@ -224,16 +223,21 @@ func pinHostKey(ctx context.Context, t sshkey.Target, given, data string, asServ
 	if !strings.Contains(answer, fpr) {
 		return errors.New("that is not the fingerprint the BIG-IP presents: NOT pinned, nothing sent. If you are sure the address is right, someone may be in the way")
 	}
+	if pinned {
+		fmt.Fprintln(os.Stderr, "   host key confirmed; it was already pinned in", t.KnownHosts)
+		return nil
+	}
 	pin := func() error { return sshkey.Pin(t.KnownHosts, t.Host, t.Port, key) }
-	if asService {
-		// the service's own known_hosts: made and written with the service account's rights, never root's
+	if !typed {
+		// the default file, or one the configuration names (the service can edit that): only with the service
+		// account's rights, never root's
 		if err := withServiceFiles(data, func() error {
 			if err := os.MkdirAll(filepath.Dir(t.KnownHosts), 0o700); err != nil {
 				return err
 			}
 			return pin()
 		}); err != nil {
-			return err
+			return fmt.Errorf("%w (if the service account is not meant to write %s, name it here with --known-hosts)", err, t.KnownHosts)
 		}
 	} else {
 		if err := pin(); err != nil {

@@ -69,6 +69,10 @@ func TestAuthorizeKeyCommand(t *testing.T) {
 
 	// again: already pinned, key already there, no fingerprint needed
 	defer withStdin("console pw\n")()
+	if err := cmdAuthorize(append(base, "--fingerprint", "SHA256:nope")); err == nil {
+		t.Error("a fingerprint that does not match was ignored because the key is pinned")
+	}
+	defer withStdin("console pw\n")()
 	if err := cmdAuthorize(base); err != nil {
 		t.Errorf("second run: %v", err)
 	}

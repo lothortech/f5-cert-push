@@ -112,6 +112,10 @@ cli="$(grep -o 'sudo f5-cert-push-gui authorize-key[^<]*' <<<"$kp" | head -1 | s
 out="$(printf '%s\n' "$PWROOT" | (eval "$cli --password-stdin --fingerprint '${FPR[1]}'") 2>&1)"
 has "$out" 'login with the key works' "the page's console command, pasted as it is, sets up unit 1"
 is "$(stat -c '%U %a' $DATA/.ssh/known_hosts 2>&1)" "$A 600" "the host key is in the service account's known_hosts"
+out="$(printf '%s\n' "$PWROOT" | (eval "$cli --password-stdin") 2>&1)"
+has "$out" 'fingerprint must be confirmed' "run by root again, a pin the service could have written is not enough to send a password"
+out="$(printf '%s\n' "$PWROOT" | (eval "$cli --password-stdin --fingerprint SHA256:other") 2>&1)"
+has "$out" 'not the fingerprint' "and a wrong fingerprint is refused although the key is pinned"
 hk="$(post /ssh/hostkey -d f5=u1)"; has "$hk" 'pinned' "the web interface sees unit 1's host key as pinned"
 con="$(grep -o 'mkdir -p /root/.ssh[^<]*' <<<"$kp" | head -1)"
 big 2 "${con//\/root\//\$HOME/}" >/dev/null 2>&1
@@ -198,6 +202,7 @@ echo x >$ETC/other.txt
 out="$(inst --own-config)"; is $? 1 "--own-config refuses a folder that holds other things"
 is "$(stat -c %U $ETC $CONF | sort -u)" root "and changes nothing"
 rm -f $ETC/other.txt; echo x >$W/hard; ln $W/hard $ETC/certs/hard 2>/dev/null || ln -s $W/hard $ETC/certs/hard; ln -s /etc/hostname $CONF.bak.2
+out="$(inst --own-config)"; is "$? $(stat -c %U $CONF $ETC /etc/hostname | sort -u)" "1 root" "nor one with a link in place of a backup"; rm $CONF.bak.2; ln -s /etc/hostname $ETC/certs/link
 inst --own-config >/dev/null; is $? 0 "--own-config hands it over"
 is "$(stat -c %U /etc/hostname)" root "without following a link"
 is "$(stat -c %U $W/hard)" root "or a hard link"

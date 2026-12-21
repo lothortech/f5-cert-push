@@ -29,6 +29,18 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="253-2026-12-21">2.5.3 (2026-12-21)</h2>
+<p>Hardening of what 2.5.2 added, from a review of it. These matter if the web interface's account were ever taken
+over: root's commands must then gain it nothing.</p>
+<ul>
+<li><code>--own-config</code>: the installer holds the configuration's folder for root alone while it checks and hands it over, works
+  from the inside out, and refuses links, files with a second name (also the <code>.bak</code> files) and certificate folders that
+  another account can write.</li>
+<li><code>authorize-key</code> run as root: a <code>known_hosts</code> file named by the configuration is written with the service account's
+  rights only, as the default one already was (<code>--known-hosts FILE</code> still uses yours). A host key that is already
+  pinned in a file the service can write must be confirmed again before a password is sent, and <code>--fingerprint</code> is
+  compared even when the key is pinned.</li>
+</ul>
 <h2 id="252-2026-12-21">2.5.2 (2026-12-21)</h2>
 <p>A new server can now be set up through the web interface from start to finish. Setting one up with 2.5.0 or 2.5.1
 stopped at the first save: the installer left the configuration's folder unwritable for the service.

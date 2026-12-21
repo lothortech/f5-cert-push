@@ -61,7 +61,8 @@ mistake or an attack cannot reach further than the service account.**
   cron and certbot jobs run as the service account (`gui/README.md`, "With cron and certbot"). `--own-config` makes
   that hand-over only when asked, only for a folder that holds nothing else, and without following links.
 - **Root works for the service account with that account's rights.** `authorize-key` run with sudo writes the service's
-  `known_hosts` under the service account's file permissions, so a link planted there gains nothing.
+  `known_hosts` under the service account's file permissions, so a link planted there gains nothing, and it asks for the
+  fingerprint again before it sends a password, because the service could have written the pin.
 - **Rate limits are per address**, so many sources behind one proxy share one budget unless the proxy is declared.
 - **Not covered:** a malicious BIG-IP (the tool trusts the unit the pinned host key belongs to), a hostile local
   administrator, and denial of service by a source the allow-list lets in.
