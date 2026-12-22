@@ -2,7 +2,7 @@
 <h1>Accounts</h1>
 {{with .Data.Msg}}<p class="msg ok">{{.}}</p>{{end}}
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
-<table><thead><tr><th>Name</th><th>Role</th><th>Last sign-in</th><th>State</th><th></th></tr></thead><tbody>
+<div class="tbl"><table><thead><tr><th>Name</th><th>Role</th><th>Last sign-in</th><th>State</th><th></th></tr></thead><tbody>
 {{range .Data.Rows}}
 <tr><td>{{.Name}}</td><td>{{.Role}}</td>
  <td>{{if not .LastLogin.IsZero}}{{stamp .LastLogin}} <small>from {{.LastAddr}}</small>{{else}}<small>never</small>{{end}}</td>
@@ -16,7 +16,7 @@
   <form method="post" action="/users" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="name" value="{{.Name}}"><input type="hidden" name="op" value="remove"><button type="submit">Remove</button></form>
  {{else}}<small>-</small>{{end}}</td></tr>
 {{end}}
-</tbody></table>
+</tbody></table></div>
 <h2>Add an account</h2>
 <form method="post" action="/users" class="card narrow">
   <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="op" value="add">

@@ -28,7 +28,7 @@ import (
 )
 
 // version is set at build time (gui/build.sh: -ldflags "-X main.version=...").
-var version = "2.6.0"
+var version = "2.7.0"
 
 var usage = `f5-cert-push-gui ` + version + `
 

@@ -1,5 +1,6 @@
 {{define "content"}}
 <h1>Configuration backups</h1>
+{{template "config-tabs" "backups"}}
 <p>The two versions before the latest editing session. Restoring goes through the same review and confirm as any edit, and the file being replaced is backed up first.</p>
 {{range .Data.Baks}}
 <section class="card">
@@ -12,5 +13,4 @@
   </form>{{end}}
 </section>
 {{else}}<p>There are no backups yet.</p>{{end}}
-<p><a href="/config">Back</a></p>
 {{end}}

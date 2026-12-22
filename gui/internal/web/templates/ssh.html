@@ -5,9 +5,9 @@
 
 <h2>1. Keys</h2>
 {{if .Data.Keys}}
-<table><thead><tr><th>Name</th><th>Type</th><th>Fingerprint</th><th></th></tr></thead><tbody>
+<div class="tbl"><table><thead><tr><th>Name</th><th>Type</th><th>Fingerprint</th><th></th></tr></thead><tbody>
 {{range .Data.Keys}}<tr><td>{{.Name}}</td><td>{{.Type}}</td><td><code>{{.Fingerprint}}</code></td><td><a href="/ssh/key?name={{.Name}}">Put it on a BIG-IP</a></td></tr>{{end}}
-</tbody></table>
+</tbody></table></div>
 {{else}}<p>No key yet.</p>{{end}}
 <form method="post" action="/ssh/key" class="card narrow">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -19,7 +19,7 @@
 
 <h2>2-4. Each BIG-IP</h2>
 {{if .Data.Rows}}
-<table><thead><tr><th>BIG-IP</th><th>Address</th><th>Key in the configuration</th><th>Steps</th></tr></thead><tbody>
+<div class="tbl"><table><thead><tr><th>BIG-IP</th><th>Address</th><th>Key in the configuration</th><th>Steps</th></tr></thead><tbody>
 {{range .Data.Rows}}
 <tr><td>{{.Name}}</td><td>{{.Host}}:{{.Port}} <small>as {{.User}}</small></td>
  <td>{{if .SSHKey}}<code>{{.SSHKey}}</code>{{else}}<small>none: the tool uses the service account's default keys</small>{{end}}</td>
@@ -32,7 +32,7 @@
   <form method="post" action="/ssh/test" class="inline"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="f5" value="{{.Name}}"><button type="submit">4. Test the login</button></form>
  </td></tr>
 {{end}}
-</tbody></table>
+</tbody></table></div>
 <p><small>The host key is pinned in <code>known_hosts</code> of the account that runs the tool (or the <code>known_hosts_file</code> you set).</small></p>
 {{else}}<p>The configuration has no BIG-IP yet: add one here.</p>{{end}}
 {{if .Data.Sum}}

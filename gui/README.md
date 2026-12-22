@@ -3,7 +3,7 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: released with f5-cert-push 2.6.0.** Working now: accounts and sign-in, the dashboard, a
+**Status: released with f5-cert-push 2.7.0.** Working now: accounts and sign-in, the dashboard, a
 read-only check of every deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run),
 backups and rollback, renaming a profile, editing the configuration, the SSH key wizard, remote access with
 HTTPS and an allow-list, accounts and settings in the browser, an audit log, notifications, and an installer. See
@@ -211,8 +211,17 @@ access to the configuration's *folder* (the new file is renamed into place); the
    address it sees this server as, and the prerequisites: a bash root shell with tmsh (not Appliance Mode) and the
    SSH allow list. **Use this key** sets `ssh_key` for a BIG-IP through the configuration review.
 
-The one script the pages use is `static/app.js` (the copy buttons); the content security policy allows scripts
+The pages use two small scripts of their own, `static/theme.js` (the theme, before the page is drawn) and
+`static/app.js` (the theme switch, the menu and the copy buttons); without them the pages still work; the content security policy allows scripts
 from this server only.
+
+## The look: menu and themes
+
+The menu on the left shows only what your role may use. The button at the top left narrows it to icons, and opens it on
+a small screen. The switch at the top right picks the light theme, the dark theme, or the same as your system; the
+browser remembers it (in its local storage; nothing is sent to the server). All colours are at the top of
+`internal/web/static/app.css`, each with its light and dark value. It needs Chrome or Edge 123, Firefox 120, Safari 17.5,
+or later. The design is this project's own: F5's logo, icons and fonts are not used, and it is not an F5 product.
 
 ## The lab pages
 

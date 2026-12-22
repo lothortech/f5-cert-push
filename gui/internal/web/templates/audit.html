@@ -2,8 +2,8 @@
 <h1>Audit log</h1>
 <p>Who did what, from where, and the result. Newest first. Secrets are never written here, and nothing here can be edited from this interface.</p>
 <form method="get" action="/audit" class="inline"><input name="q" value="{{.Data.Filter}}" placeholder="filter: user, address, event..."> <button type="submit">Filter</button></form>
-<table><thead><tr><th>Time (UTC)</th><th>Event</th><th>User</th><th>From</th><th>Detail</th></tr></thead><tbody>
+<div class="tbl"><table><thead><tr><th>Time (UTC)</th><th>Event</th><th>User</th><th>From</th><th>Detail</th></tr></thead><tbody>
 {{range .Data.Lines}}<tr><td>{{.Time}}</td><td>{{.Event}}</td><td>{{.User}}</td><td>{{.Addr}}</td><td>{{.Detail}}</td></tr>{{else}}<tr><td colspan="5"><small>Nothing matches.</small></td></tr>{{end}}
-</tbody></table>
+</tbody></table></div>
 <p><small>Showing up to 500 of the most recent events. The file is <code>audit.log</code> in the data folder.</small></p>
 {{end}}

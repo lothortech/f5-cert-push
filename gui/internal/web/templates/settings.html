@@ -3,34 +3,46 @@
 <p>How this interface is reached. It is on <strong>this machine only</strong> until you change the address; anywhere else it needs at least one allowed source and HTTPS.</p>
 {{with .Data.Msg}}<p class="msg ok">{{.}}</p>{{end}}
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
-<form method="post" action="/settings" class="card">
+<form method="post" action="/settings" class="wide">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <section class="card">
   <h2>Address</h2>
   <label>Address <input name="listen_host" value="{{.Data.Host}}" placeholder="127.0.0.1"></label>
   <label>Port <input name="port" value="{{.Data.Port}}" placeholder="9446" inputmode="numeric"></label>
   <p><small>An IP address of this machine (not 0.0.0.0). 127.0.0.1 means this machine only. Changing the address, port or HTTPS needs a restart of the service.</small></p>
+  </section>
+  <section class="card">
   <h2>Who may connect</h2>
   <label>Allowed sources (one per line: an address or a network such as 198.51.100.0/24)
     <textarea name="allow" rows="4">{{.Data.Allow}}</textarea></label>
   <p><small>Required when the address is not this machine. Everyone else is cut off before a login page is shown. You are connecting from <code>{{.Data.YourAddr}}</code>; saving a list that leaves it out is refused.</small></p>
+  </section>
+  <section class="card">
   <h2>HTTPS</h2>
   <label><input type="radio" name="tls" value="off"{{if eq .Data.S.TLS "off"}} checked{{end}}> Off (plain HTTP, this machine only)</label>
   <label><input type="radio" name="tls" value="self-signed"{{if eq .Data.S.TLS "self-signed"}} checked{{end}}> A certificate this program makes for itself (its fingerprint is shown in the service log to compare on the first visit)</label>
   <label><input type="radio" name="tls" value="custom"{{if eq .Data.S.TLS "custom"}} checked{{end}}> My own certificate</label>
   <label>Certificate file <input name="cert_file" value="{{.Data.S.CertFile}}" placeholder="/etc/ssl/certs/gui.pem"></label>
   <label>Key file <input name="key_file" value="{{.Data.S.KeyFile}}" placeholder="/etc/ssl/private/gui.key"></label>
+  </section>
+  <section class="card">
   <h2>Behind a reverse proxy (optional)</h2>
   <label>Proxy addresses to believe (one per line)
     <textarea name="proxies" rows="2">{{.Data.Proxies}}</textarea></label>
   <label>Public host names (one per line)
     <textarea name="hosts" rows="2">{{.Data.Hosts}}</textarea></label>
   <p><small>Leave empty unless a proxy sits in front. Only from those addresses are <code>X-Forwarded-For</code> and <code>X-Forwarded-Proto</code> believed.</small></p>
+  </section>
+  <section class="card">
   <h2>Sessions</h2>
   <label>Sign out after <input name="idle" value="{{.Data.S.IdleMinutes}}" size="5" inputmode="numeric"> minutes idle</label>
   <label>and at most <input name="max" value="{{.Data.S.MaxHours}}" size="5" inputmode="numeric"> hours</label>
+  </section>
+  <section class="card">
   <h2>Training lab</h2>
   <label><input type="checkbox" name="lab" value="yes"{{if .Data.S.Lab}} checked{{end}}> Show the <strong>Lab</strong> pages (to the manager and admins)</label>
   <p><small>They build, reset and remove a practice lab on a BIG-IP pair: three virtual servers, three client-ssl profiles and certificates, all named <code>lab-*</code>. Turn this on only where such objects may be created, such as a lab pair; it is off by default.{{if not .Data.LabFound}} <strong>The lab scripts (<code>lab/build-lab.sh</code>, <code>lab/remove-lab.sh</code>) were not found beside the tool, so the pages cannot run anything.</strong>{{end}}</small></p>
-  <button type="submit">Save settings</button>
+  </section>
+  <div class="actions"><button type="submit">Save settings</button></div>
 </form>
 {{end}}

@@ -71,6 +71,7 @@ func New(u *users.Store, r *runner.Runner, dataDir string, hosts []string, secur
 		"stamp":       func(t time.Time) string { return t.Local().Format("2006-01-02 15:04:05") },
 		"rolecan":     func(r users.Role) bool { return r.CanRun() },
 		"base":        filepath.Base,
+		"icon":        icon,
 		"list":        func(n int) []int { return make([]int, n) },
 		"roleedit":    func(r users.Role) bool { return r.CanEditConfig() },
 		"roleusers":   func(r users.Role) bool { return r.CanManageUsers() },
@@ -320,6 +321,8 @@ type page struct {
 	AlertSev string
 	// Lab: the training-lab pages are turned on.
 	Lab bool
+	// Menu is the left menu for this role, with the current page marked; render fills it in.
+	Menu []navGroup
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, status int, p page) {
@@ -330,6 +333,11 @@ func (s *Server) render(w http.ResponseWriter, name string, status int, p page) 
 	}
 	if p.User != "" {
 		p.Alerts, p.AlertSev = s.Notify.Unacked(p.Role.CanManageUsers())
+		current := navOf[name]
+		if j, ok := p.Data.(jobView); ok {
+			current = navOfAction[j.Action]
+		}
+		p.Menu = menu(p.Role, p.Lab, current)
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)

@@ -4,11 +4,11 @@
 {{with .Data.Report}}
   {{if .Login}}<p class="msg">The key login works{{if .Version}}: BIG-IP {{.Version}}{{end}}.</p>
   {{else}}<p class="msg bad">{{.Error}}</p>{{end}}
-  <table><tbody>
+  <div class="tbl"><table><tbody>
    <tr><td>Host key</td><td>{{.HostKey}}</td></tr>
    {{if .ClientAddr}}<tr><td>This server, as the BIG-IP sees it</td><td>{{.ClientAddr}}</td></tr>{{end}}
    {{if .SSHAllow}}<tr><td>SSH allow list</td><td><code>{{.SSHAllow}}</code></td></tr>{{end}}
-  </tbody></table>
+  </tbody></table></div>
   {{if .Notes}}<h2>To fix</h2><ul class="msgs warn">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{if .Login}}<form method="post" action="/discover"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bigip" value="{{$.Data.F5.Name}}"><button type="submit">Next: read the BIG-IP with Discover (changes nothing)</button></form>{{end}}
 {{end}}

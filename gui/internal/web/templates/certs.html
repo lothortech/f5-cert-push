@@ -4,10 +4,10 @@
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
 {{if not .Data.Sort}}<p class="msg warn">Uploads are not available: <code>f5-cert-sort.sh</code> was not found next to the tool.</p>{{end}}
 {{if .Data.Rows}}
-<table>
+<div class="tbl"><table>
   <thead><tr><th>Certificate</th><th>Files go to</th></tr></thead>
   <tbody>{{range .Data.Rows}}<tr><td>{{.Name}}</td><td>{{if .Dest}}<code>{{.Dest}}</code>{{with .Warn}}<br><small>cannot upload now: {{.}}</small>{{end}}{{else}}<small>cannot upload: {{.Why}}</small>{{end}}</td></tr>{{end}}</tbody>
-</table>
+</table></div>
 {{if .Data.Sort}}
 <form method="post" action="/certs" enctype="multipart/form-data" class="card narrow">
   <input type="hidden" name="csrf" value="{{.CSRF}}">

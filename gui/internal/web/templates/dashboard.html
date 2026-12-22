@@ -2,11 +2,18 @@
 <h1>Dashboard</h1>
 {{with .Data.ListErr}}<p class="msg bad">{{.}}</p>{{end}}
 
+<div class="kpis">
+  {{with .Data.List}}<div class="kpi"><span>Deployments</span><strong>{{len .Deploys}}</strong></div>
+  <div class="kpi"><span>BIG-IPs</span><strong>{{len .AllBigips}}</strong></div>{{end}}
+  <div class="kpi"><span>Open notifications</span><strong>{{.Alerts}}</strong><small><a href="/notifications">See them</a></small></div>
+  <div class="kpi"><span>Last check</span>{{with .Data.LastCheck}}<strong>{{if .Env}}<b class="pill st-{{.Env.Status}}">{{.Env.Status}}</b>{{else}}<b class="pill st-failed">no answer</b>{{end}}</strong><small>{{stamp .Started}}</small>{{else}}<strong>-</strong><small>none run yet</small>{{end}}</div>
+</div>
+
 {{with .Data.List}}
 <section>
   <h2>Deployments</h2>
   {{if .Deploys}}
-  <table>
+  <div class="tbl"><table>
     <thead><tr><th>Deployment</th><th>Env</th><th>Certificate</th><th>BIG-IPs</th><th>Profiles</th></tr></thead>
     <tbody>
     {{range .Deploys}}
@@ -19,7 +26,7 @@
     </tr>
     {{end}}
     </tbody>
-  </table>
+  </table></div>
   {{else}}<p>No deployments are configured yet. Use Discover to see what is on a BIG-IP.</p>{{end}}
 </section>
 {{end}}
@@ -42,15 +49,15 @@
 {{if .Data.Runs}}
 <section>
   <h2>Recent runs</h2>
-  <table>
+  <div class="tbl"><table>
     <thead><tr><th>Started</th><th>Mode</th><th>Trigger</th><th>Status</th><th>Results</th></tr></thead>
     <tbody>
     {{range .Data.Runs}}
-    <tr><td>{{.Started}}</td><td>{{.Mode}}</td><td>{{.Trigger}}</td><td class="st-{{.Status}}">{{.Status}}</td>
+    <tr><td>{{.Started}}</td><td>{{.Mode}}</td><td>{{.Trigger}}</td><td><span class="pill st-{{.Status}}">{{.Status}}</span></td>
       <td>{{range .Results}}{{.Deployment}}@{{.Bigip}}: {{.Result}}<br>{{end}}</td></tr>
     {{end}}
     </tbody>
-  </table>
+  </table></div>
 </section>
 {{end}}
 {{end}}

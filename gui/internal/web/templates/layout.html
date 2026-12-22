@@ -4,56 +4,82 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{{.Title}} - f5-cert-push</title>
+<script src="/static/theme.js"></script>
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 {{block "head" .}}{{end}}
 </head>
 <body>
-<header>
-  <span class="brand">f5-cert-push</span>
-  {{if .User}}
-  <nav>
-    <a href="/">Dashboard</a>
-    <a href="/discover">Discover</a>
-    <a href="/notifications">Notifications</a>
-    {{if rolecan .Role}}<a href="/deploy">Deploy</a>
-    <a href="/certs">Certificates</a>
-    <a href="/backups">Backups</a>
-    <a href="/rename">Rename</a>
-    <a href="/config">Configuration</a>{{end}}
-    {{if roleedit .Role}}<a href="/ssh">SSH keys</a>{{if .Lab}}
-    <a href="/lab">Lab</a>{{end}}{{end}}
-    {{if roleusers .Role}}<a href="/users">Accounts</a>{{end}}
-    {{if rolemanager .Role}}<a href="/settings">Settings</a>
-    <a href="/audit">Audit log</a>{{end}}
-  </nav>
-  <form method="post" action="/logout" class="who">
-    <input type="hidden" name="csrf" value="{{.CSRF}}">
-    <span><a href="/account">{{.User}}</a> <small>({{.Role}})</small></span>
-    <button type="submit" class="link">Sign out</button>
-  </form>
-  {{end}}
+<a class="skip" href="#main">Skip to the page</a>
+<header class="top">
+  {{if .User}}<button type="button" class="tool" data-menu aria-label="Menu" title="Menu">{{icon "menu"}}</button>{{end}}
+  <a class="brand" href="/"><span class="mark">{{icon "logo"}}</span><span>f5-cert-push</span></a>
+  <div class="tools">
+    <div class="themes" role="group" aria-label="Theme">
+      <button type="button" data-set-theme="light" aria-label="Light theme" title="Light">{{icon "sun"}}</button>
+      <button type="button" data-set-theme="dark" aria-label="Dark theme" title="Dark">{{icon "moon"}}</button>
+      <button type="button" data-set-theme="system" aria-label="Same theme as the system" title="Same as the system">{{icon "system"}}</button>
+    </div>
+    {{if .User}}
+    <a class="tool" href="/notifications" title="Notifications" aria-label="Notifications{{if .Alerts}}: {{.Alerts}} new{{end}}">{{icon "bell"}}{{if .Alerts}}<span class="count" aria-hidden="true">{{.Alerts}}</span>{{end}}</a>
+    <a class="tool" href="https://github.com/lothortech/f5-cert-push#readme" target="_blank" rel="noopener" title="Documentation" aria-label="Documentation (opens GitHub)">{{icon "help"}}</a>
+    <details class="account">
+      <summary>{{icon "user"}}<span>{{.User}}</span></summary>
+      <div class="pop">
+        <p>{{.User}} <small>({{.Role}})</small></p>
+        <a href="/account">Change password</a>
+        <form method="post" action="/logout">
+          <input type="hidden" name="csrf" value="{{.CSRF}}">
+          <button type="submit">Sign out</button>
+        </form>
+      </div>
+    </details>
+    {{end}}
+  </div>
 </header>
+<div class="shell">
+{{if .User}}<nav class="rail" aria-label="Main menu">
+  <div class="area">Certificate deployment <small>for F5 BIG-IP</small></div>
+  {{range .Menu}}<details open data-group="{{.Name}}"><summary>{{.Name}}</summary>
+    {{range .Items}}<a href="{{.Href}}" title="{{.Label}}"{{if .Active}} aria-current="page"{{end}}>{{icon .Icon}}<span>{{.Label}}</span></a>
+    {{end}}</details>
+  {{end}}
+</nav>{{end}}
+<main id="main">
 {{if .Alerts}}<div class="banner sev-{{.AlertSev}}" role="status"><a href="/notifications">{{.Alerts}} notification{{if ne .Alerts 1}}s{{end}} need{{if eq .Alerts 1}}s{{end}} attention</a></div>
-{{end}}<main>
+{{end}}{{if .User}}{{template "crumbs" .}}{{end}}
 {{if .Error}}<p class="msg bad" role="alert">{{.Error}}</p>{{end}}
 {{template "content" .}}
 </main>
+</div>
 </body>
 </html>{{end}}
 
+{{define "crumbs"}}{{$title := .Title}}{{range .Menu}}{{if .Active}}{{$group := .Name}}{{range .Items}}{{if .Active}}<ol class="crumbs" aria-label="You are here"><li>{{$group}}</li><li>{{if eq .Label $title}}{{.Label}}{{else}}<a href="{{.Href}}">{{.Label}}</a></li><li>{{$title}}{{end}}</li></ol>{{end}}{{end}}{{end}}{{end}}{{end}}
+
+{{define "config-tabs"}}<nav class="tabs" aria-label="Configuration views">
+  <a href="/config"{{if eq . "form"}} aria-current="page"{{end}}>Form</a>
+  <a href="/config/raw"{{if eq . "text"}} aria-current="page"{{end}}>Edit as text</a>
+  <a href="/config/backups"{{if eq . "backups"}} aria-current="page"{{end}}>Backups</a>
+</nav>{{end}}
+
+{{define "notify-tabs"}}<nav class="tabs" aria-label="Notification views">
+  <a href="/notifications"{{if eq . "list"}} aria-current="page"{{end}}>Notifications</a>
+  <a href="/notifications/settings"{{if eq . "settings"}} aria-current="page"{{end}}>Rules and channels</a>
+</nav>{{end}}
+
 {{define "results"}}
 {{if .Env}}
-  <p>Status: <strong class="st-{{.Env.Status}}">{{.Env.Status}}</strong> (exit code {{.Env.ExitCode}})</p>
+  <p>Status: <strong class="pill st-{{.Env.Status}}">{{.Env.Status}}</strong> (exit code {{.Env.ExitCode}})</p>
   {{if .Env.Results}}
-  <table>
+  <div class="tbl"><table>
     <thead><tr><th>Deployment</th><th>BIG-IP</th><th>Result</th><th>Detail</th></tr></thead>
     <tbody>
     {{range .Env.Results}}
-    <tr><td>{{.Deployment}}</td><td>{{.Bigip}}</td><td class="st-{{.Result}}">{{.Result}}</td><td>{{.Message}}</td></tr>
+    <tr><td>{{.Deployment}}</td><td>{{.Bigip}}</td><td><span class="pill st-{{.Result}}">{{.Result}}</span></td><td>{{.Message}}</td></tr>
     {{end}}
     </tbody>
-  </table>
+  </table></div>
   {{end}}
   {{if .Env.Errors}}<ul class="msgs bad">{{range .Env.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
   {{if .Env.Warnings}}<ul class="msgs warn">{{range .Env.Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}

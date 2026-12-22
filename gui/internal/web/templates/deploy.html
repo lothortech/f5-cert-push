@@ -3,7 +3,7 @@
 <p>Deploying is always three steps: a <strong>dry run</strong> shows what would change, you <strong>confirm</strong> it, and then the run happens (with a backup first and an automatic rollback if the check afterwards fails). Nothing changes on a BIG-IP until you confirm.</p>
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
 {{if .Data.Deploys}}
-<table>
+<div class="tbl"><table>
   <thead><tr><th>Deployment</th><th>Certificate</th><th>BIG-IPs</th><th></th></tr></thead>
   <tbody>
   {{range .Data.Deploys}}
@@ -12,6 +12,6 @@
     <td><form method="post" action="/deploy"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dep" value="{{.Name}}"><button type="submit">Dry run</button></form></td></tr>
   {{end}}
   </tbody>
-</table>
+</table></div>
 {{else}}{{if not .Data.Err}}<p>No enabled deployments.</p>{{end}}{{end}}
 {{end}}

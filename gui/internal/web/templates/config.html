@@ -1,15 +1,16 @@
 {{define "content"}}
 <h1>Configuration</h1>
-<p><code>{{.Data.Path}}</code>{{if .Data.Edit}} - <a href="/config/raw">edit as text</a>{{if .Data.Baks}} - <a href="/config/backups">backups ({{.Data.Baks}})</a>{{end}}{{end}}</p>
+<p><code>{{.Data.Path}}</code></p>
+{{if .Data.Edit}}{{template "config-tabs" "form"}}{{end}}
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
 {{if .Data.Edit}}
 <p>Change a value and press <strong>Review the change</strong>. Nothing is saved yet: the tool checks the new file first, you see exactly what changes, and only then do you confirm. Your comments, spacing and order are kept. Tick <em>remove</em> to delete a setting.</p>
-<form method="post" action="/config/propose">
+<form method="post" action="/config/propose" class="wide">
   <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sum" value="{{.Data.Sum}}">
   {{range .Data.Sections}}
   <section class="card">
     <h2>[{{.Name}}] {{if ne .Name "defaults"}}<label class="inline"><input type="checkbox" name="rm.{{.Name}}"> remove this section</label>{{end}}</h2>
-    <table>
+    <div class="tbl"><table>
       <tbody>
       {{range .Settings}}
       <tr><td><code>{{.Key}}</code></td>
@@ -19,27 +20,27 @@
       {{else}}<tr><td><small>No settings.</small></td></tr>
       {{end}}
       </tbody>
-    </table>
+    </table></div>
   </section>
   {{end}}
   <section class="card">
     <h2>Add settings</h2>
     <p><small>Pick the section, then the setting's name and value. See the reference for the names each section takes.</small></p>
     {{range $i := (list 3)}}
-    <p><select name="add_sect"><option value="">(section)</option>{{range $.Data.Sections}}<option>{{.Name}}</option>{{end}}</select>
+    <p class="row"><select name="add_sect"><option value="">(section)</option>{{range $.Data.Sections}}<option>{{.Name}}</option>{{end}}</select>
       <input name="add_key" placeholder="setting" maxlength="64" size="22"> = <input name="add_val" placeholder="value" maxlength="400" size="36"></p>
     {{end}}
   </section>
   <section class="card">
     <h2>Add a section</h2>
-    <p><select name="new_kind"><option value="">(none)</option><option>f5</option><option>cert</option><option>deploy</option></select>
+    <p class="row"><select name="new_kind"><option value="">(none)</option><option>f5</option><option>cert</option><option>deploy</option></select>
       : <input name="new_name" placeholder="name" maxlength="64" size="22"></p>
     {{range $i := (list 6)}}
-    <p><input name="new_key" placeholder="setting" maxlength="64" size="22"> = <input name="new_val" placeholder="value" maxlength="400" size="48"></p>
+    <p class="row"><input name="new_key" placeholder="setting" maxlength="64" size="22"> = <input name="new_val" placeholder="value" maxlength="400" size="48"></p>
     {{end}}
     <p><small><strong>f5</strong> needs <code>host</code>. <strong>cert</strong> needs <code>cert</code>, <code>key</code> and usually <code>chain</code>; to upload the files here, use <code>{{.Data.CertDir}}/NAME/cert.pem</code>, <code>privkey.pem</code> and <code>chain.pem</code>. <strong>deploy</strong> needs <code>f5</code>, <code>cert</code> and <code>profile</code>.</small></p>
   </section>
-  <button type="submit">Review the change</button>
+  <div class="actions"><button type="submit">Review the change</button></div>
 </form>
 <form method="post" action="/config/draft" class="card narrow">
   <input type="hidden" name="csrf" value="{{.CSRF}}">
@@ -52,9 +53,9 @@
 {{range .Data.Sections}}
 <section class="card">
   <h2>[{{.Name}}]</h2>
-  <table><tbody>
+  <div class="tbl"><table><tbody>
   {{range .Settings}}<tr><td><code>{{.Key}}</code></td><td>{{.Value}}</td><td><small>{{.Help}}</small></td></tr>{{end}}
-  </tbody></table>
+  </tbody></table></div>
 </section>
 {{end}}
 <p><small>Only the manager and admins can edit the configuration.</small></p>

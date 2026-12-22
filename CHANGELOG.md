@@ -1,5 +1,22 @@
 # Changelog
 
+## 2.7.0 (2026-12-22)
+
+A new look for the web interface, in the style of a cloud console, with a light and a dark theme. What the pages do and
+the security headers are unchanged, and so is `f5-cert-push.sh`.
+
+- The menu is now on the left, in groups (Overview, Manage, Monitoring, System), with the current page marked and a
+  trail above each title. The menu button narrows it to icons; on a small screen it opens and closes the menu.
+- **Light, dark or the same as the system**: the switch is in the top bar, also on the sign-in page. The choice is kept
+  in the browser, not in the account.
+- The dashboard starts with the number of deployments, BIG-IPs and open notifications, and the last check's result.
+- Results and severities are coloured badges; long forms are split into sections, with the save button always in view;
+  the configuration and notification pages have tabs.
+- **Change password** and **Sign out** are in the account menu, at the top right.
+- Text contrast meets WCAG AA (4.5:1) in both themes, checked in the browser on 21 pages.
+- Needs a browser of 2024 or later (Chrome or Edge 123, Firefox 120, Safari 17.5); older ones show the pages without
+  most colours.
+
 ## 2.6.0 (2026-12-22)
 
 The web interface can build, reset and remove the training lab, and works in current browsers again.

@@ -34,7 +34,7 @@
   {{else if eq .Data.Action "backups"}}
     {{template "results" .Data.Job}}
     {{if .Data.Env}}{{if .Data.Env.Backups}}
-    <table>
+    <div class="tbl"><table>
       <thead><tr><th>BIG-IP</th><th>Backup set</th><th>Where</th><th>Files</th><th></th></tr></thead>
       <tbody>
       {{range .Data.Env.Backups}}
@@ -45,7 +45,7 @@
           <button type="submit" class="danger">Roll back to this set...</button></form>{{end}}</td></tr>
       {{end}}
       </tbody>
-    </table>
+    </table></div>
     <p><small>"remote" sets are on the BIG-IP and are what a rollback uses; "local" sets are the verified copies on this server.</small></p>
     {{else}}<p>No backup sets were found.</p>{{end}}{{end}}
   {{else}}
@@ -87,35 +87,35 @@
     <p>{{.Device}}{{if .Version}}, BIG-IP {{.Version}}{{end}}{{if .Failover}}, {{.Failover}}{{end}}</p>
     {{if .Groups}}
     <h3>Device groups</h3>
-    <table><thead><tr><th>Group</th><th>Type</th><th>Auto-sync</th><th>Status</th><th>Members</th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>Group</th><th>Type</th><th>Auto-sync</th><th>Status</th><th>Members</th></tr></thead><tbody>
     {{range .Groups}}<tr><td>{{.Name}}</td><td>{{.Type}}</td><td>{{.AutoSync}}</td><td>{{.Status}}</td><td>{{join .Members ", "}}</td></tr>{{end}}
-    </tbody></table>
+    </tbody></table></div>
     {{end}}
     <h3>Client-ssl profiles with their own certificate</h3>
     {{if .ClientSSL}}
-    <table><thead><tr><th>Profile</th><th>Entry</th><th>Certificate</th><th>Chain</th><th>Key</th><th>Used by</th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>Profile</th><th>Entry</th><th>Certificate</th><th>Chain</th><th>Key</th><th>Used by</th></tr></thead><tbody>
     {{range .ClientSSL}}<tr><td>{{.Profile}}</td><td>{{.Entry}}</td><td>{{.Certificate}}</td><td>{{.Chain}}</td><td>{{.Key}}</td>
       <td>{{range .Virtuals}}{{.Name}} <small>{{.Destination}}</small><br>{{else}}<small>(no virtual server)</small>{{end}}</td></tr>{{end}}
-    </tbody></table>
+    </tbody></table></div>
     {{else}}<p><small>None.</small></p>{{end}}
     {{if .ServerSSL}}
     <h3>Server-ssl profiles with their own certificate</h3>
-    <table><thead><tr><th>Profile</th><th>Certificate</th><th>Chain</th><th>Key</th><th>Used by</th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>Profile</th><th>Certificate</th><th>Chain</th><th>Key</th><th>Used by</th></tr></thead><tbody>
     {{range .ServerSSL}}<tr><td>{{.Profile}}</td><td>{{.Certificate}}</td><td>{{.Chain}}</td><td>{{.Key}}</td>
       <td>{{range .Virtuals}}{{.Name}} <small>{{.Destination}}</small><br>{{else}}<small>(no virtual server)</small>{{end}}</td></tr>{{end}}
-    </tbody></table>
+    </tbody></table></div>
     {{end}}
     {{if .Certificates}}
     <h3>Certificates</h3>
-    <table><thead><tr><th>Name</th><th>CN</th><th>Expires</th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>Name</th><th>CN</th><th>Expires</th></tr></thead><tbody>
     {{range .Certificates}}<tr><td>{{.Name}}</td><td>{{.CN}}</td><td>{{.Expires}}</td></tr>{{end}}
-    </tbody></table>
+    </tbody></table></div>
     {{end}}
     {{if .Unused}}
     <h3>Certificates no profile uses</h3>
-    <table><thead><tr><th>Name</th><th>CN</th><th>Expires</th></tr></thead><tbody>
+    <div class="tbl"><table><thead><tr><th>Name</th><th>CN</th><th>Expires</th></tr></thead><tbody>
     {{range .Unused}}<tr><td>{{.Name}}</td><td>{{.CN}}</td><td>{{.Expires}}</td></tr>{{end}}
-    </tbody></table>
+    </tbody></table></div>
     {{end}}
     {{if .KeptVersions}}<p><small>{{.KeptVersions}} older certificate version(s) kept by f5-cert-push for rollback.</small></p>{{end}}
   {{end}}

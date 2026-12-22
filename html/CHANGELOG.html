@@ -29,6 +29,22 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="270-2026-12-22">2.7.0 (2026-12-22)</h2>
+<p>A new look for the web interface, in the style of a cloud console, with a light and a dark theme. What the pages do and
+the security headers are unchanged, and so is <code>f5-cert-push.sh</code>.</p>
+<ul>
+<li>The menu is now on the left, in groups (Overview, Manage, Monitoring, System), with the current page marked and a
+  trail above each title. The menu button narrows it to icons; on a small screen it opens and closes the menu.</li>
+<li><strong>Light, dark or the same as the system</strong>: the switch is in the top bar, also on the sign-in page. The choice is kept
+  in the browser, not in the account.</li>
+<li>The dashboard starts with the number of deployments, BIG-IPs and open notifications, and the last check's result.</li>
+<li>Results and severities are coloured badges; long forms are split into sections, with the save button always in view;
+  the configuration and notification pages have tabs.</li>
+<li><strong>Change password</strong> and <strong>Sign out</strong> are in the account menu, at the top right.</li>
+<li>Text contrast meets WCAG AA (4.5:1) in both themes, checked in the browser on 21 pages.</li>
+<li>Needs a browser of 2024 or later (Chrome or Edge 123, Firefox 120, Safari 17.5); older ones show the pages without
+  most colours.</li>
+</ul>
 <h2 id="260-2026-12-22">2.6.0 (2026-12-22)</h2>
 <p>The web interface can build, reset and remove the training lab, and works in current browsers again.
 <code>f5-cert-push.sh</code> itself is unchanged. <strong>Upgrade every installed web interface</strong>: pull, then run
