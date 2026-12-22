@@ -279,3 +279,31 @@ func TestPinRefusesAHardLinkedFile(t *testing.T) {
 		t.Errorf("victim changed: %q", b)
 	}
 }
+
+// A login with HostKey set takes that key only, whatever known_hosts says by then.
+func TestLoginIsBoundToTheConfirmedHostKey(t *testing.T) {
+	good, other := sshtest.Start(t, "pw"), sshtest.Start(t, "pw")
+	ctx := context.Background()
+	k, err := Generate(t.TempDir(), "k", "ecdsa", "c")
+	if err != nil {
+		t.Fatal(err)
+	}
+	confirmed, err := ScanHostKey(ctx, good.Host, good.Port, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	theirs, err := ScanHostKey(ctx, other.Host, other.Port, 5*time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kh := filepath.Join(t.TempDir(), "kh")
+	if err := Pin(kh, other.Host, other.Port, theirs); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Authorize(ctx, Target{Host: other.Host, Port: other.Port, KnownHosts: kh, HostKey: confirmed}, Auth{Password: "pw"}, k.Line); err == nil || len(other.Logins) != 0 {
+		t.Errorf("logged in to another host key: %v %v", err, other.Logins)
+	}
+	if _, err := Authorize(ctx, Target{Host: good.Host, Port: good.Port, KnownHosts: "/nonexistent", HostKey: confirmed}, Auth{Password: "pw"}, k.Line); len(good.Logins) == 0 {
+		t.Errorf("the confirmed host was refused: %v", err)
+	}
+}

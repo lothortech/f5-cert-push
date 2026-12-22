@@ -3,7 +3,7 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: released with f5-cert-push 2.5.3.** Working now: accounts and sign-in, the dashboard, a
+**Status: released with f5-cert-push 2.5.4.** Working now: accounts and sign-in, the dashboard, a
 read-only check of every deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run),
 backups and rollback, renaming a profile, editing the configuration, the SSH key wizard, remote access with
 HTTPS and an allow-list, accounts and settings in the browser, an audit log, notifications, and an installer. See

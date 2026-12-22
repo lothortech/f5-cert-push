@@ -1,5 +1,18 @@
 # Changelog
 
+## 2.5.4 (2026-12-21)
+
+- `authorize-key`: the login that follows accepts only the host key that was just confirmed, and no longer reads
+  `known_hosts` again in between. Run as root it always asks for the fingerprint, also with `--known-hosts`; scripts pass
+  `--fingerprint`.
+- `--own-config` also requires that every folder above the configuration's is root's alone, and refuses a `certs` folder
+  of mixed ownership, with the command that puts it right.
+- `gui/tests/e2e-live-ssh.sh` passes the fingerprint that 2.5.3 began to ask for.
+- The web interface's test scripts are clean under `shellcheck -S style` (directives with reasons; no change in what they do).
+
+Tested live on an HA pair: the published 2.5.3 passed `tests/f5.sh` (508/0) and `gui/tests/e2e-live.sh` (20/0); 2.5.4
+passed `gui/tests/e2e-live-ssh.sh` (19/0), the pair ending In Sync with its configuration as before.
+
 ## 2.5.3 (2026-12-21)
 
 Hardening of what 2.5.2 added, from a review of it. These matter if the web interface's account were ever taken

@@ -249,7 +249,12 @@ CONF
 elif ((own_config)) && [[ -z "$stage" ]]; then
   [[ "$cdir" != /etc ]] || die "--own-config: $config is directly in /etc. Move it to /etc/f5-cert-push/ and give that path with --config"
   if [[ "$(stat -c %U "$cdir")" != "$svc_user" || "$(stat -c %U "$config")" != "$svc_user" ]]; then
-    [[ -d "$cdir" && ! -L "$cdir" ]] || die "--own-config: $cdir must be a folder, not a link"
+    [[ -d "$cdir" && ! -L "$cdir" && "$(realpath -e -- "$cdir")" == "$cdir" ]] || die "--own-config: $cdir must be a folder, not reached through a link"
+    p="$cdir"   # the way to it must be root's, or the folder itself could be swapped
+    while p="$(dirname "$p")"; do
+      [[ "$(stat -c %u "$p")" == 0 && -z "$(find "$p" -maxdepth 0 -perm /022)" ]] || die "--own-config: $p can be changed by another account than root: $own_folder_msg"
+      [[ "$p" != / ]] || break
+    done
     case "$(stat -c %U "$cdir")" in root|"$svc_user") ;; *) die "--own-config: $cdir belongs to neither root nor $svc_user" ;; esac
     # Hold the folder for root alone while its content is looked at and handed over, so nothing in it can be swapped.
     was="$(stat -c '%u:%g' "$cdir")"; was_mode="$(stat -c %a "$cdir")"
@@ -262,11 +267,14 @@ elif ((own_config)) && [[ -z "$stage" ]]; then
     done
     if [[ -e "$cdir/certs" || -L "$cdir/certs" ]]; then
       [[ -d "$cdir/certs" && ! -L "$cdir/certs" ]] || give_back "$cdir/certs must be a folder, not a link"
-      # another account's folder in there could still change under root's hands
-      odd="$(find -P "$cdir/certs" -type d \( ! -user root -o -perm /022 \) ! -user "$svc_user" -print -quit)"
-      [[ -z "$odd" ]] || give_back "$odd belongs to, or can be written by, another account: chown root and chmod 755 it first"
-      # From the inside out, each file by its name in its own folder, and never a link or a file with a second name.
-      find -P "$cdir/certs" -xdev -depth -user root \( -type d -o -type f -links 1 \) -execdir chown -h "$svc_user:$svc_group" {} \;
+      # already the service's: left as it is. Otherwise every folder in it must be root's alone, or what is in there
+      # could change under root's hands.
+      if [[ "$(stat -c %U "$cdir/certs")" != "$svc_user" ]]; then
+        odd="$(find -P "$cdir/certs" -type d \( ! -user root -o -perm /022 \) -print -quit)"
+        [[ -z "$odd" ]] || give_back "$odd belongs to, or can be written by, another account than root. If its content is right: chown -R root:root $cdir/certs && chmod -R go-w $cdir/certs   then run this again"
+        # From the inside out, each file by its name in its own folder, and never a link or a file with a second name.
+        find -P "$cdir/certs" -xdev -depth -user root \( -type d -o -type f -links 1 \) -execdir chown -h "$svc_user:$svc_group" {} \;
+      fi
     fi
     for f in "$config" "$config.bak.1" "$config.bak.2"; do
       [[ ! -f "$f" ]] || { chmod 0600 "$f"; chown -h "$svc_user:$svc_group" "$f"; }

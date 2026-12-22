@@ -314,7 +314,7 @@ func (a Auth) methods() ([]ssh.AuthMethod, error) {
 // ErrNoPasswordLogin says the BIG-IP did not accept this way of logging in.
 var ErrNoPasswordLogin = errors.New("the BIG-IP did not accept the login: it may not allow root password login (or the password is wrong)")
 
-func dial(ctx context.Context, user, host string, port int, auth []ssh.AuthMethod, hk ssh.HostKeyCallback, timeout time.Duration) (*ssh.Client, error) {
+func dial(ctx context.Context, user, host string, port int, auth []ssh.AuthMethod, hk ssh.HostKeyCallback, algos []string, timeout time.Duration) (*ssh.Client, error) {
 	d := net.Dialer{Timeout: timeout}
 	addr := net.JoinHostPort(host, strconv.Itoa(port))
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -322,7 +322,7 @@ func dial(ctx context.Context, user, host string, port int, auth []ssh.AuthMetho
 		return nil, err
 	}
 	conn.SetDeadline(time.Now().Add(timeout))
-	c, ch, rq, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{User: user, Auth: auth, HostKeyCallback: hk, Timeout: timeout})
+	c, ch, rq, err := ssh.NewClientConn(conn, addr, &ssh.ClientConfig{User: user, Auth: auth, HostKeyCallback: hk, HostKeyAlgorithms: algos, Timeout: timeout})
 	if err != nil {
 		conn.Close()
 		return nil, err
@@ -359,6 +359,22 @@ type Target struct {
 	Port       int
 	User       string
 	KnownHosts string
+	// HostKey, when set, is the only key accepted: known_hosts is then not read. A person has just confirmed it, and
+	// the file could have changed since.
+	HostKey ssh.PublicKey
+}
+
+// hostKeys is how a login checks who it talks to, and the key types to ask for (nil: the usual ones).
+func (t *Target) hostKeys() (ssh.HostKeyCallback, []string, error) {
+	if t.HostKey == nil {
+		cb, err := knownhosts.New(t.KnownHosts)
+		return cb, nil, err
+	}
+	algos := []string{t.HostKey.Type()}
+	if algos[0] == ssh.KeyAlgoRSA {
+		algos = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	}
+	return ssh.FixedHostKey(t.HostKey), algos, nil
 }
 
 func (t *Target) fill() {
@@ -383,11 +399,11 @@ func Authorize(ctx context.Context, t Target, a Auth, line string) (string, erro
 	if err != nil {
 		return "", err
 	}
-	hk, err := knownhosts.New(t.KnownHosts)
+	hk, algos, err := t.hostKeys()
 	if err != nil {
 		return "", fmt.Errorf("the host key of %s is not pinned yet: %w", t.Host, err)
 	}
-	c, err := dial(ctx, t.User, t.Host, t.Port, methods, hk, 20*time.Second)
+	c, err := dial(ctx, t.User, t.Host, t.Port, methods, hk, algos, 20*time.Second)
 	if err != nil {
 		var ke *knownhosts.KeyError
 		switch {
@@ -448,13 +464,13 @@ func TestLogin(ctx context.Context, t Target, keyPath string) *Report {
 		r.Error = "the key file is not a usable private key (is it passphrase-protected?)"
 		return r
 	}
-	hk, kerr := knownhosts.New(t.KnownHosts)
+	hk, algos, kerr := t.hostKeys()
 	if kerr != nil {
 		r.HostKey = "unknown"
 		r.Error = "the host key is not pinned yet"
 		return r
 	}
-	c, err := dial(ctx, t.User, t.Host, t.Port, []ssh.AuthMethod{ssh.PublicKeys(signer)}, hk, 20*time.Second)
+	c, err := dial(ctx, t.User, t.Host, t.Port, []ssh.AuthMethod{ssh.PublicKeys(signer)}, hk, algos, 20*time.Second)
 	if err != nil {
 		var ke *knownhosts.KeyError
 		switch {

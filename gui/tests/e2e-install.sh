@@ -203,6 +203,8 @@ out="$(inst --own-config)"; is $? 1 "--own-config refuses a folder that holds ot
 is "$(stat -c %U $ETC $CONF | sort -u)" root "and changes nothing"
 rm -f $ETC/other.txt; echo x >$W/hard; ln $W/hard $ETC/certs/hard 2>/dev/null || ln -s $W/hard $ETC/certs/hard; ln -s /etc/hostname $CONF.bak.2
 out="$(inst --own-config)"; is "$? $(stat -c %U $CONF $ETC /etc/hostname | sort -u)" "1 root" "nor one with a link in place of a backup"; rm $CONF.bak.2; ln -s /etc/hostname $ETC/certs/link
+mkdir $ETC/certs/theirs; chown nobody $ETC/certs/theirs
+out="$(inst --own-config)"; is "$? $(stat -c %U $CONF $ETC | sort -u)" "1 root" "nor one where another account has a folder"; rmdir $ETC/certs/theirs
 inst --own-config >/dev/null; is $? 0 "--own-config hands it over"
 is "$(stat -c %U /etc/hostname)" root "without following a link"
 is "$(stat -c %U $W/hard)" root "or a hard link"

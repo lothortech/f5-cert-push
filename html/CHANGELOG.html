@@ -29,6 +29,18 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="254-2026-12-21">2.5.4 (2026-12-21)</h2>
+<ul>
+<li><code>authorize-key</code>: the login that follows accepts only the host key that was just confirmed, and no longer reads
+  <code>known_hosts</code> again in between. Run as root it always asks for the fingerprint, also with <code>--known-hosts</code>; scripts pass
+  <code>--fingerprint</code>.</li>
+<li><code>--own-config</code> also requires that every folder above the configuration's is root's alone, and refuses a <code>certs</code> folder
+  of mixed ownership, with the command that puts it right.</li>
+<li><code>gui/tests/e2e-live-ssh.sh</code> passes the fingerprint that 2.5.3 began to ask for.</li>
+<li>The web interface's test scripts are clean under <code>shellcheck -S style</code> (directives with reasons; no change in what they do).</li>
+</ul>
+<p>Tested live on an HA pair: the published 2.5.3 passed <code>tests/f5.sh</code> (508/0) and <code>gui/tests/e2e-live.sh</code> (20/0); 2.5.4
+passed <code>gui/tests/e2e-live-ssh.sh</code> (19/0), the pair ending In Sync with its configuration as before.</p>
 <h2 id="253-2026-12-21">2.5.3 (2026-12-21)</h2>
 <p>Hardening of what 2.5.2 added, from a review of it. These matter if the web interface's account were ever taken
 over: root's commands must then gain it nothing.</p>

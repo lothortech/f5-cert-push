@@ -10,7 +10,9 @@
 # pair: the cleanup then synchronises the pair so it ends In Sync.
 set -u
 [[ "${F5_TEST_CONFIRM:-}" == yes ]] || { echo "Refusing to run: this changes a real BIG-IP (zzz-gui-* objects only). Set F5_TEST_CONFIRM=yes." >&2; exit 2; }
-GUI="$(realpath "$1")"; TOOL="$(realpath "$2")"; SORT="$(realpath "$3")"
+GUI="$(realpath "$1")"; TOOL="$(realpath "$2")"
+# shellcheck disable=SC2034  # SORT is the documented third argument; the tool finds f5-cert-sort.sh beside itself
+SORT="$(realpath "$3")"
 HOST="${F5_TEST_HOST:?}"; KEY="${F5_TEST_KEY:?}"; PEER="${F5_TEST_PEER_HOST:-}"
 PORT="${F5GUI_E2E_PORT:-19447}"
 T="$(mktemp -d)"; DATA="$T/data"; JAR="$T/jar"; KH="$T/known_hosts"; PASS=0; FAIL=0
@@ -22,6 +24,7 @@ SSH=(ssh -i "$KEY" -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o "User
 f5() { "${SSH[@]}" "root@${HOST}" "$@"; }
 f5p() { "${SSH[@]}" "root@${PEER}" "$@"; }
 
+# shellcheck disable=SC2016  # the single-quoted commands run on the BIG-IP and expand there
 cleanup() {
   [[ -n "${PID:-}" ]] && kill "$PID" 2>/dev/null
   wait 2>/dev/null
@@ -97,6 +100,7 @@ for _ in $(seq 1 50); do curl -s -o /dev/null "$U/login" && break; sleep 0.1; do
 curl -s -o /dev/null -c "$JAR" -d 'user=boss&password=live+test+long+passphrase+5' "$U/login"
 csrf() { curl -s -b "$JAR" "$U/" | grep -o 'name="csrf" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"//'; }
 CSRF="$(csrf)"; [[ -n "$CSRF" ]] && ok "signed in" || { bad "sign-in"; exit 1; }
+# shellcheck disable=SC2034  # i only counts the tries
 wait_job() { local loc="$1" i p; for i in $(seq 1 300); do p="$(curl -s -b "$JAR" "$U$loc")"; grep -q 'http-equiv="refresh"' <<<"$p" || { echo "$p"; return; }; sleep 1; done; echo "$p"; }
 loc_of() { tr -d '\r' | sed -n 's/^Location: //Ip'; }
 plan_of() { grep -o 'name="plan" value="[^"]*"' | head -1 | sed 's/.*value="//;s/"//'; }
@@ -109,6 +113,7 @@ write_files() {   # write_files LEAF KEY
   local rev plan
   rev="$(upload "$1" "$2")"
   has "$rev" 'Write the files' "the sort helper accepts the files"
+  # shellcheck disable=SC2001  # strips every tag from a multi-line page
   grep -q "Write the files" <<<"$rev" || sed "s/<[^>]*>//g" <<<"$rev" | grep -v "^\s*$" | tail -25 >&2
   [[ ! -s "$DEST/cert.pem" || "$3" == again ]] || bad "files were written before the confirm"
   plan="$(plan_of <<<"$rev")"

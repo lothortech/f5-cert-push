@@ -46,6 +46,7 @@ CSRF="$(grep -o 'name="csrf" value="[^"]*"' <<<"$DASH" | head -1 | sed 's/.*valu
 [[ "$(code -b "$JAR" -d 'csrf=nope' "$U/check")" == 403 ]] && ok "a POST without the token is refused" || bad "CSRF"
 
 # poll a job page until it stops refreshing
+# shellcheck disable=SC2034  # i only counts the tries
 wait_job() { local loc="$1" i p; for i in $(seq 1 240); do p="$(curl -s -b "$JAR" "$U$loc")"; grep -q 'http-equiv="refresh"' <<<"$p" || { echo "$p"; return; }; sleep 1; done; echo "$p"; }
 
 LOC="$(curl -s -b "$JAR" -D - -o /dev/null -d "csrf=$CSRF" "$U/check" | tr -d '\r' | sed -n 's/^Location: //Ip')"

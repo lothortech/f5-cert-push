@@ -9,7 +9,7 @@
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ver="2.5.3" out="$here/dist" archs="amd64 arm64"
+ver="2.5.4" out="$here/dist" archs="amd64 arm64"
 while (($#)); do
   case "$1" in
     --version) ver="${2:?--version needs a value}"; shift 2 ;;
