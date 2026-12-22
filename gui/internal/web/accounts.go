@@ -202,6 +202,7 @@ func (s *Server) settingsPath() string { return filepath.Join(s.DataDir, "settin
 
 type settingsView struct {
 	S         settings.Settings
+	LabFound  bool // the lab scripts are beside the tool
 	Allow     string
 	Proxies   string
 	Hosts     string
@@ -217,7 +218,7 @@ func lines(l []string) string { return strings.Join(l, "\n") }
 func (s *Server) settingsPage(w http.ResponseWriter, r *http.Request, ss *session, status int, st settings.Settings, msg, errText string, restart bool) {
 	h, p, _ := net.SplitHostPort(st.Listen)
 	s.render(w, "settings", status, s.pageFor(ss, "Settings", settingsView{Host: h, Port: p, S: st, Allow: lines(st.Allow), Proxies: lines(st.TrustedProxies),
-		Hosts: lines(st.PublicHosts), Msg: msg, Err: errText, YourAddr: clientAddr(r), NeedStart: restart}))
+		Hosts: lines(st.PublicHosts), Msg: msg, Err: errText, YourAddr: clientAddr(r), NeedStart: restart, LabFound: s.Runner.LabAvailable()}))
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -252,6 +253,7 @@ func (s *Server) postSettings(w http.ResponseWriter, r *http.Request, ss *sessio
 	st.CertFile, st.KeyFile = strings.TrimSpace(f.Get("cert_file")), strings.TrimSpace(f.Get("key_file"))
 	st.IdleMinutes, _ = strconv.Atoi(f.Get("idle"))
 	st.MaxHours, _ = strconv.Atoi(f.Get("max"))
+	st.Lab = f.Get("lab") == "yes"
 	addr := clientAddr(r)
 	fail := func(msg string) {
 		s.audit.log("settings.refused", ss.User, addr, msg)
@@ -290,9 +292,9 @@ func (s *Server) postSettings(w http.ResponseWriter, r *http.Request, ss *sessio
 		fail(err.Error())
 		return
 	}
-	s.audit.log("settings.saved", ss.User, addr, "listen "+st.Listen+", allow "+strings.Join(st.Allow, " ")+", tls "+st.TLS)
+	s.audit.log("settings.saved", ss.User, addr, "listen "+st.Listen+", allow "+strings.Join(st.Allow, " ")+", tls "+st.TLS+", lab "+map[bool]string{true: "on", false: "off"}[st.Lab])
 	restart := st.Listen != old.Listen || st.TLS != old.TLS || st.CertFile != old.CertFile || st.KeyFile != old.KeyFile
-	msg := "Saved. Sources, proxies, host names and session lengths apply now."
+	msg := "Saved. Sources, proxies, host names, session lengths and the lab pages apply now."
 	if restart {
 		msg = "Saved. The address, port and HTTPS settings take effect when the service is restarted."
 	}

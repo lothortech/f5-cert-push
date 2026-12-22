@@ -38,6 +38,8 @@ type Settings struct {
 	PublicHosts    []string `json:"public_hosts,omitempty"`
 	IdleMinutes    int      `json:"idle_minutes"`
 	MaxHours       int      `json:"max_hours"`
+	// Lab shows the training-lab pages, which build lab-* objects on a BIG-IP pair. Off unless turned on.
+	Lab bool `json:"lab,omitempty"`
 }
 
 // Default is the starting point: loopback only, plain HTTP, 30 minutes idle, 12 hours at most.

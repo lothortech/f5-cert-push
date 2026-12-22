@@ -185,6 +185,19 @@ func TestSignInRequired(t *testing.T) {
 	if !strings.Contains(h.Get("Content-Security-Policy"), "default-src 'none'") || h.Get("X-Frame-Options") != "DENY" || h.Get("X-Content-Type-Options") != "nosniff" {
 		t.Errorf("security headers: %v", h)
 	}
+	// a browser takes the Origin of a form post from this policy: with "no-referrer" it sends "null", and
+	// every form of ours, the sign-in included, would be refused
+	if p := h.Get("Referrer-Policy"); p != "same-origin" {
+		t.Errorf("Referrer-Policy %q", p)
+	}
+	for o, want := range map[string]int{e.ts.URL: 401, "null": 403, "http://evil.example": 403} {
+		req, _ := http.NewRequest("POST", e.ts.URL+"/login", strings.NewReader("user=nobody&password=x"))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.Header.Set("Origin", o)
+		if r, err := c.Do(req); err != nil || r.StatusCode != want {
+			t.Errorf("sign-in with Origin %s: %v %v, want %d", o, r, err, want)
+		}
+	}
 }
 
 func TestLoginAndDashboard(t *testing.T) {

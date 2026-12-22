@@ -9,7 +9,11 @@
   {{if .Data.TimedOut}}<p class="msg bad">The run took too long and was stopped.</p>{{end}}
   {{if .Data.Err}}<p class="msg bad">{{.Data.Err}}</p>{{end}}
 
-  {{if eq .Data.Action "discover"}}
+  {{if .Data.IsLab}}
+    {{if and (eq .Data.ExitCode 0) (not .Data.Err) (not .Data.TimedOut)}}<p class="msg ok">Finished.</p>{{else if not .Data.Err}}<p class="msg bad">It did not finish cleanly (exit code {{.Data.ExitCode}}): see the output below.</p>{{end}}
+    {{if .Data.Stderr}}<pre>{{.Data.Stderr}}</pre>{{end}}
+    <p><a href="/lab">Back to the lab page</a></p>
+  {{else if eq .Data.Action "discover"}}
     {{if .Data.Env}}
       {{if .Data.Env.Errors}}<ul class="msgs bad">{{range .Data.Env.Errors}}<li>{{.}}</li>{{end}}</ul>{{end}}
       {{if .Data.Env.Warnings}}<ul class="msgs warn">{{range .Data.Env.Warnings}}<li>{{.}}</li>{{end}}</ul>{{end}}
@@ -69,7 +73,7 @@
   </section>
   {{end}}{{end}}{{end}}
 
-  {{if .Data.Stderr}}<details {{if ne .Data.ExitCode 0}}open{{end}}><summary>The tool's text output</summary><pre>{{.Data.Stderr}}</pre></details>{{end}}
+  {{if and .Data.Stderr (not .Data.IsLab)}}<details {{if ne .Data.ExitCode 0}}open{{end}}><summary>The tool's text output</summary><pre>{{.Data.Stderr}}</pre></details>{{end}}
 {{end}}
 <p><a href="/">Back to the dashboard</a></p>
 {{end}}

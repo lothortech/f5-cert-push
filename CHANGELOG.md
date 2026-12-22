@@ -1,5 +1,25 @@
 # Changelog
 
+## 2.6.0 (2026-12-22)
+
+The web interface can build, reset and remove the training lab, and works in current browsers again.
+`f5-cert-push.sh` itself is unchanged. **Upgrade every installed web interface**: pull, then run
+`f5-cert-push-gui-install.sh` again.
+
+- **Fixed: signing in, and every other form, was refused in the browser** ("cross-origin request refused") in 2.5.0 to
+  2.5.4. The pages were sent with `Referrer-Policy: no-referrer`, which makes browsers send `Origin: null` with a form,
+  and the interface refuses that. It now sends `same-origin`; requests from other sites are refused as before.
+- New **Lab** page, off until the manager turns it on in Settings; for the manager and admins. It runs the scripts in
+  `lab/` with the BIG-IPs, pinned host keys and SSH key of the configuration, asks for the BIG-IP's name before each
+  action, and offers the lab's certificate files as downloads. See `gui/README.md`, "The lab pages".
+- `remove-lab.sh --reset`: puts the lab back to its starting certificates and removes only what was added since.
+- `build-lab.sh` and `remove-lab.sh`: `--known-hosts FILE` and `--batch` (never ask for a password); `build-lab.sh`
+  also `--no-tool-key` (use a key that is authorised already).
+- Fixed: `remove-lab.sh --key-comment ''` (keep every key) passed its options on shifted by one, so `--remove-stale` was
+  ignored with it.
+- `build-lab.sh` accepts a host key that is pinned with a type other than ECDSA; `ssh` checks it at the login.
+- `f5-cert-push-gui serve --lab-dir DIR`, and the live test `gui/tests/e2e-live-lab.sh`.
+
 ## 2.5.4 (2026-12-21)
 
 - `authorize-key`: the login that follows accepts only the host key that was just confirmed, and no longer reads

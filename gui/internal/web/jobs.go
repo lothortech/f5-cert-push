@@ -82,8 +82,24 @@ func (j Job) Title() string {
 		return "Dry run: rename " + p["from"] + " to " + p["to"] + " on " + p["bigip"]
 	case "rename":
 		return "Rename " + p["from"] + " to " + p["to"] + " on " + p["bigip"]
+	case "lab-build":
+		return "Build the lab on " + labWhere(p)
+	case "lab-reset":
+		return "Reset the lab on " + labWhere(p)
+	case "lab-remove":
+		return "Remove the lab from " + labWhere(p)
 	}
 	return j.Action
+}
+
+// IsLab reports whether the job runs one of the lab scripts (text output, no JSON).
+func (j Job) IsLab() bool { return strings.HasPrefix(j.Action, "lab-") }
+
+func labWhere(p runner.Params) string {
+	if p["standby"] != "" {
+		return p["bigip"] + " and " + p["standby"]
+	}
+	return p["bigip"]
 }
 
 type jobStore struct {
@@ -135,13 +151,30 @@ func (s *Server) startJob(user, action string, p runner.Params, planID string) (
 	if err := s.Runner.Precheck(action, p); err != nil {
 		return nil, err
 	}
+	return s.launch(user, action, p, planID, func(live *liveBuf) (*runner.Result, error) {
+		return s.Runner.Run(context.Background(), action, p, live)
+	}, nil), nil
+}
+
+// startLabJob runs a lab script in the background, like startJob; after is called with its exit code (-1
+// when it could not be run) once it has finished.
+func (s *Server) startLabJob(user, op string, p runner.Params, t runner.LabTarget, after func(exit int)) (*Job, error) {
+	if err := s.Runner.LabPrecheck(op, t); err != nil {
+		return nil, err
+	}
+	return s.launch(user, "lab-"+op, p, "", func(live *liveBuf) (*runner.Result, error) {
+		return s.Runner.Lab(context.Background(), op, t, live)
+	}, after), nil
+}
+
+func (s *Server) launch(user, action string, p runner.Params, planID string, run func(*liveBuf) (*runner.Result, error), after func(int)) *Job {
 	j := &Job{ID: randToken()[:16], Action: action, Params: p, User: user, PlanID: planID, Started: s.now().UTC(), live: &liveBuf{}, fin: make(chan struct{})}
 	s.jobs.add(j)
 	s.jobWG.Add(1)
 	go func() {
 		defer s.jobWG.Done()
 		defer close(j.fin)
-		res, err := s.Runner.Run(context.Background(), action, p, j.live)
+		res, err := run(j.live)
 		okRun := false
 		s.jobs.update(j.ID, func(j *Job) {
 			j.Finished, j.Done = s.now().UTC(), true
@@ -160,6 +193,9 @@ func (s *Server) startJob(user, action string, p runner.Params, planID string) (
 			s.plans.ready(planID, okRun)
 		}
 		s.audit.log("job.done", user, "", action+" "+paramText(p)+" exit "+strconv.Itoa(exitOf(err, res)))
+		if after != nil {
+			after(exitOf(err, res))
+		}
 		if action == "check" {
 			if jj, ok := s.jobs.get(j.ID); ok {
 				s.saveLastCheck(&jj)
@@ -172,7 +208,7 @@ func (s *Server) startJob(user, action string, p runner.Params, planID string) (
 			}
 		}
 	}()
-	return j, nil
+	return j
 }
 
 func exitOf(err error, res *runner.Result) int {

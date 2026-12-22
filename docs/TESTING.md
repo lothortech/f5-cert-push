@@ -113,6 +113,9 @@ login, the console command, and the pages. `gui/tests/e2e-live-ssh.sh` runs the 
 throwaway key (named `zzz-gui-ssh-test`) with an admin key you give it, tests it, runs `--discover`, and removes the key again by the key's own body, never by its comment
 (`F5_TEST_CONFIRM=yes`).
 
+`bash gui/tests/e2e-live-lab.sh BINARY TOOL` is the live test of the lab pages, on an HA pair that is In Sync and has no
+`lab-*` objects: build, one deployment, reset, deploy again, remove, with both units checked after each step.
+
 `bash gui/tests/e2e-live.sh BINARY TOOL SORT` is the live test of the change pages: it uploads two throwaway
 certificates, deploys each through the dry run, confirm and run steps, and rolls back, on a real BIG-IP, using only
 objects named `zzz-gui-*` (removed afterwards; give `F5_TEST_PEER_HOST` for a pair so it ends In Sync). It needs

@@ -29,6 +29,25 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
 </style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html" class="cur">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="changelog">Changelog</h1>
+<h2 id="260-2026-12-22">2.6.0 (2026-12-22)</h2>
+<p>The web interface can build, reset and remove the training lab, and works in current browsers again.
+<code>f5-cert-push.sh</code> itself is unchanged. <strong>Upgrade every installed web interface</strong>: pull, then run
+<code>f5-cert-push-gui-install.sh</code> again.</p>
+<ul>
+<li><strong>Fixed: signing in, and every other form, was refused in the browser</strong> ("cross-origin request refused") in 2.5.0 to
+  2.5.4. The pages were sent with <code>Referrer-Policy: no-referrer</code>, which makes browsers send <code>Origin: null</code> with a form,
+  and the interface refuses that. It now sends <code>same-origin</code>; requests from other sites are refused as before.</li>
+<li>New <strong>Lab</strong> page, off until the manager turns it on in Settings; for the manager and admins. It runs the scripts in
+  <code>lab/</code> with the BIG-IPs, pinned host keys and SSH key of the configuration, asks for the BIG-IP's name before each
+  action, and offers the lab's certificate files as downloads. See <code>gui/README.md</code>, "The lab pages".</li>
+<li><code>remove-lab.sh --reset</code>: puts the lab back to its starting certificates and removes only what was added since.</li>
+<li><code>build-lab.sh</code> and <code>remove-lab.sh</code>: <code>--known-hosts FILE</code> and <code>--batch</code> (never ask for a password); <code>build-lab.sh</code>
+  also <code>--no-tool-key</code> (use a key that is authorised already).</li>
+<li>Fixed: <code>remove-lab.sh --key-comment ''</code> (keep every key) passed its options on shifted by one, so <code>--remove-stale</code> was
+  ignored with it.</li>
+<li><code>build-lab.sh</code> accepts a host key that is pinned with a type other than ECDSA; <code>ssh</code> checks it at the login.</li>
+<li><code>f5-cert-push-gui serve --lab-dir DIR</code>, and the live test <code>gui/tests/e2e-live-lab.sh</code>.</li>
+</ul>
 <h2 id="254-2026-12-21">2.5.4 (2026-12-21)</h2>
 <ul>
 <li><code>authorize-key</code>: the login that follows accepts only the host key that was just confirmed, and no longer reads

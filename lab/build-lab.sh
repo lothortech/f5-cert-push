@@ -50,14 +50,19 @@
 #                     or the next free ones, in the subnet of the BIG-IP's first IPv4
 #                     self IP, which must be a /24 for the automatic choice)
 #   --no-sync         do not synchronise an HA pair (objects stay on this unit only)
+#   --known-hosts F   the known_hosts file to check and pin host keys in
+#                     (default ~/.ssh/known_hosts)
+#   --no-tool-key     the key given with --key is also the one f5-cert-push uses, and it is
+#                     already authorised on every unit: no tool key is made or authorised
+#   --batch           never ask for a password (SSH BatchMode): for the web interface
 #   --yes             do not ask for confirmation (then --host is required)
 #   -h, --help        this help
 set -euo pipefail
 
-VERSION="2.5.4"
+VERSION="2.6.0"
 HM="${HOME:-$(cd ~ 2>/dev/null && pwd || echo .)}"
 HOST="" PEER="" PORT=22 BUSER=root KEY="" OUT="$HM/f5-cert-push-lab" VSIPS="" DOSYNC=1 YES=0
-TKEY="$HM/.ssh/f5_push_ecdsa" TCOMMENT="f5-cert-push-lab"
+TKEY="$HM/.ssh/f5_push_ecdsa" TCOMMENT="f5-cert-push-lab" KH="$HM/.ssh/known_hosts" NOTOOL=0 BATCH=0
 declare -a HOSTFP=()
 
 die()  { printf 'build-lab: %s\n' "$*" >&2; exit 1; }
@@ -78,6 +83,9 @@ while (( $# )); do
     --out)  OUT="${2:?}"; shift 2 ;;
     --vs-ips) VSIPS="${2:?}"; shift 2 ;;
     --no-sync) DOSYNC=0; shift ;;
+    --known-hosts) KH="${2:?}"; shift 2 ;;
+    --no-tool-key) NOTOOL=1; shift ;;
+    --batch) BATCH=1; shift ;;
     --yes) YES=1; shift ;;
     -h|--help) usage 0 ;;
     --version) echo "build-lab $VERSION"; exit 0 ;;
@@ -110,7 +118,10 @@ if [[ -e "$OUT" ]]; then
   REPLACE=1
 fi
 # The tool's key: reused if it is the lab key, created later (after the confirmation) if missing.
-if [[ -e "$TKEY" ]]; then
+if (( NOTOOL )); then
+  [[ -n "$KEY" ]] || die "--no-tool-key needs --key (the key that is already authorised)"
+  TKEY="$KEY"; TACT="given"
+elif [[ -e "$TKEY" ]]; then
   [[ -f "$TKEY.pub" ]] || die "$TKEY exists but $TKEY.pub does not: give --tool-key FILE for another file"
   [[ "$(awk '{print $NF; exit}' "$TKEY.pub")" == "$TCOMMENT" ]] \
     || die "$TKEY exists but is not the lab's key (its comment is not $TCOMMENT): give --tool-key FILE for another file"
@@ -141,15 +152,15 @@ cleanup() {
   rm -rf "$CMD"
 }
 trap cleanup EXIT
-SSHO=(-p "$PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HM/.ssh/known_hosts" -o ControlMaster=auto -o ControlPersist=600 -o ConnectTimeout=15 -o LogLevel=ERROR)
+SSHO=(-p "$PORT" -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KH" -o ControlMaster=auto -o ControlPersist=600 -o ConnectTimeout=15 -o LogLevel=ERROR)
 [[ -n "$KEY" ]] && SSHO+=(-i "$KEY" -o IdentitiesOnly=yes)
+(( BATCH )) && SSHO+=(-o BatchMode=yes)
 on() { local h="$1"; shift; ssh "${SSHO[@]}" -o ControlPath="$CMD/cm-$h" "$BUSER@$h" "$@"; }
 f5() { on "$HOST" "$@"; }
 
 # Host keys: before any login (a password must only go to the real BIG-IP), each unit's
-# key must already be in ~/.ssh/known_hosts, or you confirm its fingerprint (or give it
+# key must already be in the known_hosts file, or you confirm its fingerprint (or give it
 # with --host-fp) and it is pinned there, as docs/LAB.md describes doing by hand.
-KH="$HM/.ssh/known_hosts"
 declare -A HKFP=() HKLINE=()
 NEWK=()
 for h in "${UNITS[@]}"; do
@@ -160,6 +171,8 @@ for h in "${UNITS[@]}"; do
   blob="$(printf '%s\n' "$k" | awk '{print $3; exit}')"
   if [[ -f "$KH" ]] && ssh-keygen -F "$kn" -f "$KH" 2>/dev/null | grep -q ' ecdsa-sha2-'; then
     ssh-keygen -F "$kn" -f "$KH" 2>/dev/null | grep -qF " $blob"       || die "$h: its host key (${HKFP[$h]}) is not the one in $KH. If the BIG-IP was rebuilt, remove the old entry (ssh-keygen -R $kn) and run this again; otherwise find out why"
+  elif [[ -f "$KH" ]] && ssh-keygen -F "$kn" -f "$KH" 2>/dev/null | grep -qv '^#'; then
+    :   # pinned with another key type: ssh checks that one at the login (StrictHostKeyChecking=yes)
   else
     NEWK+=("$h"); HKLINE[$h]="$k"
   fi
@@ -181,7 +194,7 @@ if (( ${#NEWK[@]} )); then
     read -r -p "Do they match? Trust them and continue? [y/N] " a || a=""
     [[ "$a" == [yY]* ]] || die "host keys not trusted; nothing was changed"
   fi
-  mkdir -p "$HM/.ssh"; chmod 700 "$HM/.ssh"
+  if [[ "$KH" == "$HM/.ssh/known_hosts" ]]; then mkdir -p "$HM/.ssh"; chmod 700 "$HM/.ssh"; fi
   for h in "${NEWK[@]}"; do
     printf '%s\n' "${HKLINE[$h]}" >> "$KH"
     info "pinned the host key of $h (${HKFP[$h]}) in $KH"
@@ -285,7 +298,8 @@ else
   echo "  HA pair         none (standalone, or no sync-failover group shared with another device)"
 fi
 echo "  virtual servers lab-vs1 ${VS[0]}:443, lab-vs2 ${VS[1]}:443, lab-vs3 ${VS[2]}:443"
-echo "  tool's SSH key  $TKEY ($TACT), authorised for root on ${UNITS[*]}"
+if (( NOTOOL )); then echo "  tool's SSH key  $TKEY (given with --key, already authorised: not changed)"
+else echo "  tool's SSH key  $TKEY ($TACT), authorised for root on ${UNITS[*]}"; fi
 echo "  local files     $OUT$( (( REPLACE )) && printf ' (the existing one is deleted first)')"
 echo
 if (( ! YES )); then
@@ -298,11 +312,13 @@ DONE=0
 trap 'rc=$?; cleanup; if (( rc != 0 && ! DONE )); then warn "the build stopped part way: remove what it made with  ./lab/remove-lab.sh --host $HOST${PEER:+ --peer $PEER}${KEY:+ --key $KEY}"; fi' EXIT
 
 # ---- the tool's SSH key ------------------------------------------------------------------
+(( NOTOOL )) && info "the tool's key is the one given with --key: nothing is added to authorized_keys"
 if [[ "$TACT" == new ]]; then
   ssh-keygen -q -t ecdsa -b 384 -N '' -C "$TCOMMENT" -f "$TKEY" </dev/null || die "could not create $TKEY"
   ok "created the tool's key $TKEY"
 fi
 for h in "${UNITS[@]}"; do
+  (( NOTOOL )) && break
   res="$(on "$h" 'bash -s' -- "$(cat "$TKEY.pub")" <<'EOF'
 f=/var/ssh/root/authorized_keys
 if [ -f "$f" ] && awk -v b="$2" '$2 == b {x = 1} END {exit !x}' "$f"; then echo present; exit 0; fi
@@ -452,7 +468,7 @@ renewed certificates for the trainee: $R
   wildcard/    star.lab.test.crt, star.lab.test.key, intermediate.crt          (RSA)
   wildcard-ec/ star.lab.test-ecdsa.crt, star.lab.test-ecdsa.key, intermediate.crt (ECDSA)
   bad/         expired, wrong-key, expires-soon (3 days), encrypted-key (passphrase: lab)
-tool's SSH key: $TKEY (authorised for root on ${UNITS[*]})
+tool's SSH key: $TKEY ($( (( NOTOOL )) && echo "given with --key; not changed" || echo "authorised for root on ${UNITS[*]}"))
 Remove everything:  remove-lab.sh --cleanup   (reads $OUT/lab-env.sh; finds both units)
 EOF
 cat > "$OUT/lab-env.sh" <<EOF
@@ -464,7 +480,7 @@ VS1=${VS[0]}
 VS2=${VS[1]}
 VS3=${VS[2]}
 R=$R
-TOOLKEY=$TKEY
+TOOLKEY=$( (( NOTOOL )) || echo "$TKEY")
 EOF
 # shellcheck disable=SC2034  # DONE is read by the EXIT trap
 DONE=1

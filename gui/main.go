@@ -28,7 +28,7 @@ import (
 )
 
 // version is set at build time (gui/build.sh: -ldflags "-X main.version=...").
-var version = "2.5.4"
+var version = "2.6.0"
 
 var usage = `f5-cert-push-gui ` + version + `
 
@@ -52,6 +52,7 @@ Options (serve):
   --listen ADDR  address and port for this run (default from Settings: 127.0.0.1:9446)
   --script FILE  f5-cert-push.sh (default: next to this program, else /opt/f5-cert-push/f5-cert-push.sh)
   --sort-script FILE  f5-cert-sort.sh for certificate uploads (default: next to the tool)
+  --lab-dir DIR  the folder with build-lab.sh and remove-lab.sh, for the Lab pages (default: lab/ next to the tool)
   --config FILE  the tool's configuration (default /etc/f5-cert-push/f5-cert-push.conf, else /etc/f5-cert-push.conf)
 
 The tool paths can also be kept in DATA/gui.json: {"script": "...", "config": "..."}.
@@ -304,6 +305,7 @@ func cmdServe(args []string) error {
 	listen := fs.String("listen", "", "address:port")
 	script := fs.String("script", "", "f5-cert-push.sh")
 	sortScript := fs.String("sort-script", "", "f5-cert-sort.sh (default: next to the tool; uploads are off without it)")
+	labDir := fs.String("lab-dir", "", "the lab scripts' folder (default: lab/ next to the tool)")
 	config := fs.String("config", "", "tool configuration")
 	if _, err := parse(fs, args); err != nil {
 		return err
@@ -358,6 +360,12 @@ func cmdServe(args []string) error {
 	} else if !fileExists(ss) {
 		return fmt.Errorf("the sort helper %s does not exist (--sort-script)", ss)
 	}
+	ld := *labDir
+	if ld == "" {
+		ld = filepath.Join(filepath.Dir(sc), "lab")
+	} else if !fileExists(filepath.Join(ld, "build-lab.sh")) {
+		return fmt.Errorf("%s/build-lab.sh does not exist (--lab-dir)", ld)
+	}
 	lh, _, _ := net.SplitHostPort(addr)
 	names := []string{"localhost", lh}
 	if hn, err := os.Hostname(); err == nil && hn != "" {
@@ -368,7 +376,7 @@ func cmdServe(args []string) error {
 	if err != nil {
 		return fmt.Errorf("HTTPS: %w", err)
 	}
-	srv, err := web.New(store, &runner.Runner{Script: sc, Config: cf, SortScript: ss}, *data, names, tc != nil)
+	srv, err := web.New(store, &runner.Runner{Script: sc, Config: cf, SortScript: ss, LabDir: ld}, *data, names, tc != nil)
 	if err != nil {
 		return err
 	}

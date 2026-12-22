@@ -25,6 +25,13 @@
 #   ./remove-lab.sh                       (= --cleanup: the lab build-lab.sh made here)
 #   ./remove-lab.sh --cleanup [--dry-run]
 #   ./remove-lab.sh --host 192.0.2.10 [--peer 192.0.2.11] [--key FILE] [--dry-run]
+#   ./remove-lab.sh --reset --host 192.0.2.10 [--peer 192.0.2.11] [--key FILE] [--dry-run]
+#
+# With --reset it removes nothing the lab needs: the lab's three virtual servers and
+# three profiles get back their starting certificates, and only what was added during
+# the lab is removed (the certificates and keys f5-cert-push installed, other lab-*
+# profiles and virtual servers, and the backup sets). SSH keys and the local lab
+# directory stay, so the same trainee files can be deployed again.
 #
 # Options:
 #   --cleanup       remove the lab described by ~/f5-cert-push-lab/lab-env.sh (written by
@@ -43,14 +50,18 @@
 #   --remove-stale  also remove stale f5-cert-push staging directories and lock (see above)
 #   --local DIR     also delete the local lab directory (only if build-lab.sh made it: it holds
 #                   lab-info.txt, or the lab CA of a build that stopped halfway)
+#   --reset         put the lab back to how build-lab.sh left it (see above), instead of
+#                   removing it; not with --cleanup or --local
+#   --known-hosts F check host keys against this known_hosts file only (StrictHostKeyChecking=yes)
+#   --batch         never ask for a password (SSH BatchMode): for the web interface
 #   --dry-run       show what would be removed; change nothing
 #   --yes           do not ask for confirmation
 set -euo pipefail
 
-VERSION="2.5.4"
+VERSION="2.6.0"
 HM="${HOME:-$(cd ~ 2>/dev/null && pwd || echo .)}"
 HOST="" PORT=22 BUSER=root KEY="" PREFIX=lab KCOMMENT="f5-cert-push-lab" FORCESYNC=0 STALE=0 LOCAL="" DRY=0 YES=0
-CLEANUP=0 TOOLKEY=""
+CLEANUP=0 TOOLKEY="" RESET=0 KHF="" BATCH=0
 labdir() { [[ -f "$1/lab-info.txt" || -f "$1/pki/ca.cnf" ]]; }   # made by build-lab.sh
 declare -a PEERS=()
 
@@ -74,12 +85,20 @@ while (( $# )); do
     --remove-stale) STALE=1; shift ;;
     --local) LOCAL="${2:?}"; shift 2 ;;
     --dry-run) DRY=1; shift ;;
+    --reset) RESET=1; shift ;;
+    --known-hosts) KHF="${2:?}"; shift 2 ;;
+    --batch) BATCH=1; shift ;;
     --yes) YES=1; shift ;;
     -h|--help) usage 0 ;;
     --version) echo "remove-lab $VERSION"; exit 0 ;;
     *) die "unknown option: $1 (see --help)" ;;
   esac
 done
+if (( RESET )); then
+  (( ! CLEANUP )) && [[ -z "$LOCAL" ]] || die "--reset keeps the lab: it cannot be combined with --cleanup or --local"
+  [[ -n "$HOST" ]] || die "--reset needs --host"
+  KCOMMENT=""   # SSH keys stay
+fi
 [[ -n "$HOST" ]] || CLEANUP=1
 if (( CLEANUP )); then
   # The lab build-lab.sh made on this machine: its addresses are in lab-env.sh.
@@ -116,6 +135,8 @@ on() {   # on HOST COMMAND...   (one SSH connection per unit)
   local h="$1"; shift
   local -a o=(-p "$PORT" -o ControlMaster=auto -o ControlPath="$CMD/cm-$h" -o ControlPersist=600 -o ConnectTimeout=15 -o LogLevel=ERROR)
   [[ -n "$KEY" ]] && o+=(-i "$KEY" -o IdentitiesOnly=yes)
+  [[ -n "$KHF" ]] && o+=(-o StrictHostKeyChecking=yes -o UserKnownHostsFile="$KHF")
+  (( BATCH )) && o+=(-o BatchMode=yes)
   ssh "${o[@]}" "$BUSER@$h" "$@"
 }
 [[ -z "$LOCAL" ]] || labdir "$LOCAL" || die "--local $LOCAL: not a lab directory build-lab.sh made (no lab-info.txt or pki/ca.cnf); nothing was changed"
@@ -189,7 +210,7 @@ EOF
 
 # The files, on every unit. One line per item: KIND|HOST|NAME|DETAIL
 files_on() {   # files_on HOST
-  on "$1" 'bash -s' -- "$PREFIX" "$KCOMMENT" <<'EOF' | sed "s/^\([A-Z]*\)|/\1|$1|/"
+  on "$1" 'bash -s' -- "$PREFIX" "$(printf '%q' "$KCOMMENT")" <<'EOF' | sed "s/^\([A-Z]*\)|/\1|$1|/"
 P="$1-"; C="$2"
 for d in /shared/cert-backups/"$P"*; do [ -d "$d" ] && echo "BACKUP|$d|$(ls -1 "$d" | wc -l) set(s)"; done
 if [ -n "$C" ] && [ -f /var/ssh/root/authorized_keys ]; then
@@ -220,6 +241,107 @@ EOF
 GROUP="$(printf '%s\n' "$INV" | awk -F'|' '$1 == "GROUP" {print $2; exit}')"
 GMEM="$(printf '%s\n' "$INV" | awk -F'|' '$1 == "GROUP" {print $3; exit}')"
 GPRE=""; [[ -n "$GROUP" ]] && GPRE="$(printf '%s\n' "$INV" | awk -F'|' -v g="$GROUP" '$1 == "GSTAT" && $2 == g {print $3; exit}')"
+
+sync_group() {   # synchronise the group after a change, if it was In Sync before (or --sync)
+  [[ -n "$GROUP" ]] || return 0
+  if [[ "$GPRE" == "In Sync" || "$FORCESYNC" == 1 ]]; then
+    info "synchronising device group $GROUP"
+    on "$ACTIVE" "tmsh run cm config-sync to-group $GROUP" || warn "config-sync to $GROUP failed"
+    st=""
+    for _ in $(seq 1 40); do
+      st="$(on "$ACTIVE" 'tmsh -q show cm sync-status field-fmt' | sed -n "s/^ *details\.[0-9]*\.details $GROUP (\([^)]*\)).*/\1/p")"
+      [[ "$st" == "In Sync" ]] && break; sleep 3
+    done
+    if [[ "$st" == "In Sync" ]]; then ok "device group $GROUP is In Sync"; else warn "device group $GROUP is '${st:-unknown}': check it on the BIG-IP"; return 1; fi
+  else
+    warn "device group $GROUP was '${GPRE:-unknown}' before, so it was NOT synchronised (that would also copy whatever else is pending). Check it, then sync it yourself, or rerun with --sync"
+    return 1
+  fi
+}
+
+# ---- --reset: back to how build-lab.sh left it ------------------------------------------
+if (( RESET )); then
+  [[ "$PREFIX" == lab ]] || die "--reset works on the lab build-lab.sh makes (prefix lab)"
+  KEEPVS="lab-vs1 lab-vs2 lab-vs3"
+  KEEPPROF="lab-app1-clientssl lab-app2-clientssl lab-wild-clientssl"
+  KEEPCERT="lab-app1.crt lab-app2.crt lab-wild.crt lab-wild-ec.crt lab-spare.crt lab-legacy.crt lab-issuing-ca.crt"
+  KEEPKEY="lab-app1.key lab-app2.key lab-wild.key lab-wild-ec.key lab-spare.key lab-legacy.key"
+  have() { printf '%s\n' "$INV" | awk -F'|' -v k="$1" -v n="$2" '$1 == k && $2 == n {f = 1} END {exit !f}'; }
+  missing=""
+  for n in $KEEPVS; do have VS "$n" || missing+=" $n"; done
+  for n in $KEEPPROF; do have PROFILE "$n" || missing+=" $n"; done
+  for n in $KEEPCERT; do have CERT "$n" || missing+=" $n"; done
+  for n in $KEEPKEY; do have KEY "$n" || missing+=" $n"; done
+  [[ -z "$missing" ]] || die "cannot reset: the lab is not complete on $ACTIVE (missing:$missing). Remove it and build it again; nothing was changed"
+  extra() { printf '%s\n' "$INV" | awk -F'|' -v k="$1" -v keep=" $2 " '$1 == k && index(keep, " " $2 " ") == 0 {print $2}'; }
+  XVS="$(extra VS "$KEEPVS")"; XPROF="$(extra PROFILE "$KEEPPROF")"
+  XCERT="$(extra CERT "$KEEPCERT")"; XKEY="$(extra KEY "$KEEPKEY")"
+  NB="$(printf '%s\n' "$FILES" | grep -c '^BACKUP|' || true)"
+  wc0() { [[ -z "$1" ]] && echo 0 || printf '%s\n' "$1" | grep -c .; }
+  echo
+  echo "Reset of the lab on $ACTIVE${GROUP:+ (device group $GROUP: ${GPRE:-unknown})}:"
+  echo "  lab-vs1..3 and their profiles get back the lab's starting certificates"
+  echo "  removed: $(wc0 "$XCERT") certificate(s) and $(wc0 "$XKEY") key(s) added during the lab, $(wc0 "$XPROF") other lab profile(s), $(wc0 "$XVS") other lab virtual server(s)"
+  printf '%s\n' "$XVS" "$XPROF" | grep . | sed 's/^/      /' || true
+  echo "  removed: $NB backup folder(s) under /shared/cert-backups/lab-*"
+  echo "  kept:    SSH keys, and the lab's files on this machine"
+  BLOCK="$(printf '%s\n' "$INV" | grep -E '^(OTHERVS|OTHERPROF)\|' || true)"
+  [[ -z "$BLOCK" ]] || warn "used outside the lab (left alone; a lab item it uses cannot be removed): $(printf '%s\n' "$BLOCK" | awk -F'|' '{printf "%s uses %s; ", $2, $3}')"
+  if (( DRY )); then info "dry run: nothing was changed"; exit 0; fi
+  if (( ! YES )); then
+    read -r -p "Reset the lab on $ACTIVE? [y/N] " a || a=""
+    [[ "$a" == [yY]* ]] || die "cancelled; nothing was changed"
+  fi
+  info "resetting the lab configuration on $ACTIVE"
+  rrc=0
+  # ssh joins its arguments and the remote shell splits them again: quote each list, so it stays one argument
+  lst() { printf '%q' "$(printf '%s' "$1" | tr '\n' ' ') "; }
+  on "$ACTIVE" 'bash -s' -- "$(lst "$XVS")" "$(lst "$XPROF")" "$(lst "$XCERT")" "$(lst "$XKEY")" <<'EOF' || rrc=1
+rc=0
+run() { out="$(tmsh "$@" 2>&1)" || { echo "    could not: tmsh $* : $(printf '%s' "$out" | tr '\n' ' ' | cut -c1-200)"; rc=1; }; }
+run modify ltm virtual lab-vs1 profiles replace-all-with { tcp { } lab-app1-clientssl { context clientside } }
+run modify ltm virtual lab-vs2 profiles replace-all-with { tcp { } lab-app2-clientssl { context clientside } }
+run modify ltm virtual lab-vs3 profiles replace-all-with { tcp { } lab-wild-clientssl { context clientside } }
+run modify ltm profile client-ssl lab-app1-clientssl cert-key-chain replace-all-with { app1 { cert lab-app1.crt key lab-app1.key chain lab-issuing-ca.crt } }
+run modify ltm profile client-ssl lab-app2-clientssl cert-key-chain replace-all-with { app2 { cert lab-app2.crt key lab-app2.key chain lab-issuing-ca.crt } }
+run modify ltm profile client-ssl lab-wild-clientssl cert-key-chain replace-all-with { rsa { cert lab-wild.crt key lab-wild.key chain lab-issuing-ca.crt } ecdsa { cert lab-wild-ec.crt key lab-wild-ec.key chain lab-issuing-ca.crt } }
+for v in $1; do run delete ltm virtual "$v"; done
+for p in $2; do run delete ltm profile client-ssl "$p"; done
+for c in $3; do run delete sys crypto cert "$c"; done
+for k in $4; do run delete sys crypto key "$k"; done
+tmsh save sys config >/dev/null || { echo "    tmsh save sys config failed"; rc=1; }
+exit "$rc"
+EOF
+  for h in "${ALL[@]}"; do on "$h" 'rm -rf /shared/cert-backups/lab-*' </dev/null || { warn "removing the backup sets on $h failed"; rrc=1; }; done
+  sync_group || rrc=1
+  # check: exactly the lab build-lab.sh made, with its starting certificates, on every unit that is synchronised
+  chk() {
+    on "$1" 'bash -s' <<'EOF'
+names() { tmsh -q list $1 one-line 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "{") { print $(i-1); break }}' | grep '^lab-'; }
+echo "N|$(for k in "ltm virtual" "ltm profile client-ssl" "sys file ssl-cert" "sys file ssl-key"; do names "$k"; done | grep -c .)"
+for p in lab-app1-clientssl lab-app2-clientssl lab-wild-clientssl; do
+  echo "P|$p|$(tmsh -q list ltm profile client-ssl "$p" cert-key-chain 2>/dev/null | awk '$1 == "cert" {print $2}' | sed 's#^/Common/##' | LC_ALL=C sort | paste -sd, -)"
+done
+echo "B|$(ls -1d /shared/cert-backups/lab-* 2>/dev/null | grep -c .)"
+EOF
+  }
+  bad=""
+  for h in "${ALL[@]}"; do
+    [[ "$h" == "$ACTIVE" ]] || [[ -n "$GROUP" && ( "$GPRE" == "In Sync" || "$FORCESYNC" == 1 ) ]] || continue
+    c="$(chk "$h")" || { bad+="$h cannot be read; "; continue; }
+    [[ "$(printf '%s\n' "$c" | awk -F'|' '$1 == "N" {print $2}')" == 19 ]] || bad+="$h has $(printf '%s\n' "$c" | awk -F'|' '$1 == "N" {print $2}') lab items, not 19; "
+    printf '%s\n' "$c" | grep -qx 'P|lab-app1-clientssl|lab-app1.crt' || bad+="$h: lab-app1-clientssl does not use lab-app1.crt; "
+    printf '%s\n' "$c" | grep -qx 'P|lab-app2-clientssl|lab-app2.crt' || bad+="$h: lab-app2-clientssl does not use lab-app2.crt; "
+    printf '%s\n' "$c" | grep -qx 'P|lab-wild-clientssl|lab-wild-ec.crt,lab-wild.crt' || bad+="$h: lab-wild-clientssl does not use lab-wild.crt and lab-wild-ec.crt; "
+  done
+  for h in "${ALL[@]}"; do
+    n="$(on "$h" 'ls -1d /shared/cert-backups/lab-* 2>/dev/null | wc -l' </dev/null)" || n=1   # (grep -c fails on 0)
+    (( ${n:-1} == 0 )) || bad+="$h still has lab backup sets; "
+  done
+  if [[ -z "$bad" ]] && (( rrc == 0 )); then ok "the lab is back to its starting certificates"; exit 0; fi
+  warn "the reset is not complete: ${bad:-see the messages above}"
+  exit 1
+fi
 
 echo
 echo "Lab items (prefix ${PREFIX}-) found:"
@@ -293,7 +415,7 @@ fi
 
 # ---- removal: files, on every unit ------------------------------------------------------
 for h in "${ALL[@]}"; do
-  on "$h" 'bash -s' -- "$PREFIX" "$KCOMMENT" "$STALE" <<'EOF' || warn "cleaning files on $h failed"
+  on "$h" 'bash -s' -- "$PREFIX" "$(printf '%q' "$KCOMMENT")" "$STALE" <<'EOF' || warn "cleaning files on $h failed"
 P="$1-"; C="$2"; S="$3"
 rm -rf /shared/cert-backups/"$P"*
 if [ -n "$C" ] && [ -f /var/ssh/root/authorized_keys ] && awk -v c="$C" '$NF == c {f = 1} END {exit !f}' /var/ssh/root/authorized_keys; then
@@ -309,20 +431,7 @@ EOF
 done
 
 # ---- synchronise ------------------------------------------------------------------------------
-if [[ -n "$GROUP" ]] && (( TOTAL > 0 || PEERCFG > 0 )); then
-  if [[ "$GPRE" == "In Sync" || "$FORCESYNC" == 1 ]]; then
-    info "synchronising device group $GROUP"
-    on "$ACTIVE" "tmsh run cm config-sync to-group $GROUP" || warn "config-sync to $GROUP failed"
-    st=""
-    for _ in $(seq 1 40); do
-      st="$(on "$ACTIVE" 'tmsh -q show cm sync-status field-fmt' | sed -n "s/^ *details\.[0-9]*\.details $GROUP (\([^)]*\)).*/\1/p")"
-      [[ "$st" == "In Sync" ]] && break; sleep 3
-    done
-    [[ "$st" == "In Sync" ]] && ok "device group $GROUP is In Sync" || warn "device group $GROUP is '${st:-unknown}': check it on the BIG-IP"
-  else
-    warn "device group $GROUP was '${GPRE:-unknown}' before the removal, so it was NOT synchronised (that would also copy whatever else is pending). Check it, then sync it yourself, or rerun with --sync"
-  fi
-fi
+if (( TOTAL > 0 || PEERCFG > 0 )); then sync_group || true; fi
 
 # ---- check -------------------------------------------------------------------------------
 left="$(cfg_count "$ACTIVE")"

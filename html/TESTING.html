@@ -159,6 +159,8 @@ pinning (wrong fingerprint pins nothing, a changed key is never replaced and no 
 login, the console command, and the pages. <code>gui/tests/e2e-live-ssh.sh</code> runs the wizard against a real BIG-IP: it adds one
 throwaway key (named <code>zzz-gui-ssh-test</code>) with an admin key you give it, tests it, runs <code>--discover</code>, and removes the key again by the key's own body, never by its comment
 (<code>F5_TEST_CONFIRM=yes</code>).</p>
+<p><code>bash gui/tests/e2e-live-lab.sh BINARY TOOL</code> is the live test of the lab pages, on an HA pair that is In Sync and has no
+<code>lab-*</code> objects: build, one deployment, reset, deploy again, remove, with both units checked after each step.</p>
 <p><code>bash gui/tests/e2e-live.sh BINARY TOOL SORT</code> is the live test of the change pages: it uploads two throwaway
 certificates, deploys each through the dry run, confirm and run steps, and rolls back, on a real BIG-IP, using only
 objects named <code>zzz-gui-*</code> (removed afterwards; give <code>F5_TEST_PEER_HOST</code> for a pair so it ends In Sync). It needs

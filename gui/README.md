@@ -3,7 +3,7 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: released with f5-cert-push 2.5.4.** Working now: accounts and sign-in, the dashboard, a
+**Status: released with f5-cert-push 2.6.0.** Working now: accounts and sign-in, the dashboard, a
 read-only check of every deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run),
 backups and rollback, renaming a profile, editing the configuration, the SSH key wizard, remote access with
 HTTPS and an allow-list, accounts and settings in the browser, an audit log, notifications, and an installer. See
@@ -121,7 +121,8 @@ F5_TEST_CONFIRM=yes F5_TEST_HOST=IP F5_TEST_KEY=KEYFILE bash tests/e2e-live.sh .
 The Go tests and `tests/e2e.sh` run on Linux. `e2e.sh` starts the real server against the real tool, with
 `curl` as the browser; with a BIG-IP name it also runs a (read-only) discovery.
 `e2e-live.sh` drives the change pages against a real BIG-IP (upload, deploy twice, roll back) with throwaway
-`zzz-gui-*` objects that it removes again; it needs `F5_TEST_CONFIRM=yes`.
+`zzz-gui-*` objects that it removes again; it needs `F5_TEST_CONFIRM=yes`. `e2e-live-lab.sh` does the same for the lab
+pages, on an HA pair without `lab-*` objects.
 `tests/install-test.sh` tests the installer without root, and `tests/e2e-install.sh` a whole new server with an
 emulated BIG-IP pair (see [Testing](../docs/TESTING.md)).
 
@@ -212,6 +213,29 @@ access to the configuration's *folder* (the new file is renamed into place); the
 
 The one script the pages use is `static/app.js` (the copy buttons); the content security policy allows scripts
 from this server only.
+
+## The lab pages
+
+Off by default. The manager turns them on in **Settings, Training lab**; then the manager and admins see **Lab**.
+The page runs the scripts in [`lab/`](../lab), which build the practice lab of [LAB.md](../docs/LAB.md) on a BIG-IP or HA pair.
+**Use it on a lab pair**: the lab adds three virtual servers, and Remove deletes every object named `lab-*`.
+
+1. Add both units and set up the key on **SSH keys** first. The lab uses them as they are: the host keys already
+   pinned and the key the tool already uses, which must log in as `root`. Both units need the same port, account and
+   key. No password is asked for and no key is added.
+2. **Build the lab**: choose the active and the standby unit, optionally give three unused addresses for the virtual
+   servers, and type the active unit's name to confirm. It is refused if the pair is not In Sync or already has
+   `lab-*` objects.
+3. Do the exercises: download the certificates you were "sent" (some are bad on purpose), load them on
+   **Certificates**, add the `cert` and `deploy` sections on **Configuration**, deploy, roll back.
+4. **Reset the lab** gives the three profiles their starting certificates again and removes what was added since: the
+   versions the tool installed, other `lab-*` profiles and virtual servers, and the lab's backup sets on the BIG-IPs.
+   The certificate files stay the same.
+5. **Remove the lab** deletes all of it from the pair, and the lab's files on this server.
+
+Reset and Remove also ask for the name. Neither changes your configuration: take the lab's sections out yourself. If
+a build stops part way, the page says so and offers Remove. The lab's files are in the data folder, under `lab/`.
+`--lab-dir DIR` names the scripts' folder if it is not `lab/` beside the tool.
 
 ## Operating notes
 

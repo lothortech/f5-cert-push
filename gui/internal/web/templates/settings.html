@@ -28,6 +28,9 @@
   <h2>Sessions</h2>
   <label>Sign out after <input name="idle" value="{{.Data.S.IdleMinutes}}" size="5" inputmode="numeric"> minutes idle</label>
   <label>and at most <input name="max" value="{{.Data.S.MaxHours}}" size="5" inputmode="numeric"> hours</label>
+  <h2>Training lab</h2>
+  <label><input type="checkbox" name="lab" value="yes"{{if .Data.S.Lab}} checked{{end}}> Show the <strong>Lab</strong> pages (to the manager and admins)</label>
+  <p><small>They build, reset and remove a practice lab on a BIG-IP pair: three virtual servers, three client-ssl profiles and certificates, all named <code>lab-*</code>. Turn this on only where such objects may be created, such as a lab pair; it is off by default.{{if not .Data.LabFound}} <strong>The lab scripts (<code>lab/build-lab.sh</code>, <code>lab/remove-lab.sh</code>) were not found beside the tool, so the pages cannot run anything.</strong>{{end}}</small></p>
   <button type="submit">Save settings</button>
 </form>
 {{end}}

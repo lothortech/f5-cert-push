@@ -147,6 +147,8 @@ type Runner struct {
 	Timeout time.Duration
 	// SortScript is f5-cert-sort.sh (certificate uploads); empty means uploads are not available.
 	SortScript string
+	// LabDir holds build-lab.sh and remove-lab.sh (the training lab); empty means the lab is not available.
+	LabDir string
 
 	slow   sync.Mutex
 	change sync.Mutex

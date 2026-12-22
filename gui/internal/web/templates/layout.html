@@ -21,7 +21,8 @@
     <a href="/backups">Backups</a>
     <a href="/rename">Rename</a>
     <a href="/config">Configuration</a>{{end}}
-    {{if roleedit .Role}}<a href="/ssh">SSH keys</a>{{end}}
+    {{if roleedit .Role}}<a href="/ssh">SSH keys</a>{{if .Lab}}
+    <a href="/lab">Lab</a>{{end}}{{end}}
     {{if roleusers .Role}}<a href="/users">Accounts</a>{{end}}
     {{if rolemanager .Role}}<a href="/settings">Settings</a>
     <a href="/audit">Audit log</a>{{end}}

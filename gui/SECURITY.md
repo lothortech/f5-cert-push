@@ -23,6 +23,7 @@ mistake or an attack cannot reach further than the service account.**
 | Reverse proxy | `X-Forwarded-*` is believed only from proxies the manager names, and the right-most address that is not itself a proxy is used | `accounts_test.go` |
 | What it can run | a fixed list of actions with constant arguments; every value passed on (a deployment, a BIG-IP, a backup set, a profile) must match the tool's own name rules; no shell; a scrubbed environment; one change at a time; a change is two requests (a dry run, then `/confirm` with only a plan id, once, same user, within 15 minutes, only after a clean dry run) | `runner_test.go`, `changes_test.go` |
 | Files | uploads go only through `f5-cert-sort.sh`, from a private scratch folder, to the folder the configuration already names; the configuration editor validates every save with the tool's own `--validate` and keeps backups; no path comes from a browser except a draft name checked against a pattern | `config_test.go`, `changes_test.go` |
+| Lab pages | off until the manager turns them on; manager and admins only; each action needs the BIG-IP's name typed; the browser only names BIG-IPs of the configuration, and the scripts' arguments come from there and are checked; one lab or deploy at a time; host keys must be pinned already and no key is authorised; downloads are limited to plain files in the lab's `received/` folder | `lab_test.go`, `runner/lab_test.go`, `tests/e2e-live-lab.sh` |
 | SSH trust | host keys are pinned only against the fingerprint the BIG-IP's console shows; `known_hosts` is written without following links, only in the service account's folder; the password used once to install a key is typed at the console, never in a browser | `ssh_test.go`, `sshkey` |
 | Roles | `manager` (everything), `admin` (accounts, configuration, SSH keys, running), `user` (running), `viewer` (read-only); only the manager grants `admin` or changes Settings and reads the audit log; nobody changes their own role or the manager | `accounts_test.go` |
 | Notifications | secrets (webhook address, mail password) are write-only; a mail login only goes over STARTTLS or TLS; a webhook redirect is not followed; security events (lockouts, sign-in addresses) are shown only to the roles that manage accounts | `internal/notify`, `notifications_test.go` |
@@ -63,6 +64,9 @@ mistake or an attack cannot reach further than the service account.**
 - **Root works for the service account with that account's rights.** `authorize-key` run with sudo writes the service's
   `known_hosts` under the service account's file permissions, so a link planted there gains nothing, and it asks for the
   fingerprint again before it sends a password, because the service could have written the pin.
+- **The lab pages change BIG-IPs without a dry run** (the typed name is the check), and Remove deletes every `lab-*`
+  object, whoever made it. Leave them off where the BIG-IPs are not lab units. The lab's private keys can be downloaded
+  by the manager and admins: they are made for the lab and protect nothing.
 - **Rate limits are per address**, so many sources behind one proxy share one budget unless the proxy is declared.
 - **Not covered:** a malicious BIG-IP (the tool trusts the unit the pinned host key belongs to), a hostile local
   administrator, and denial of service by a source the allow-list lets in.

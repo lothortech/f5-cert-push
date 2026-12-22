@@ -28,6 +28,13 @@ type access struct {
 	// stays in force until a restart whatever the saved settings say
 	boundRemote bool
 	boundHost   string // the address the listener is bound to: always an accepted Host name
+	lab         bool   // the training-lab pages are on
+}
+
+func (a *access) labOn() bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	return a.lab
 }
 
 func (a *access) publicHosts() []string {
@@ -59,6 +66,7 @@ func (s *Server) ApplySettings(st settings.Settings, tlsDirect bool) error {
 		s.acc.hosts = append(s.acc.hosts, h) // reached by its own address
 	}
 	s.acc.direct = tlsDirect
+	s.acc.lab = st.Lab
 	s.acc.mu.Unlock()
 	s.sessions.setLifetimes(time.Duration(st.IdleMinutes)*time.Minute, time.Duration(st.MaxHours)*time.Hour)
 	return nil

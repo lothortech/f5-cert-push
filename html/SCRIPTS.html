@@ -469,7 +469,8 @@ A, B or C.</p>
 <p>Lab only: everything they create on the BIG-IP is named <code>lab-*</code>, and <code>remove-lab.sh</code> removes every <code>lab-*</code>
 item it finds, whoever made it. <strong>Do not run either on a BIG-IP that has objects of its own named <code>lab-*</code>.</strong>
 <code>build-lab.sh</code> asks you to confirm each BIG-IP's SSH host key before logging in; <code>remove-lab.sh --cleanup</code> can
-be run at any point, even after a lab that stopped halfway. Options: <code>--help</code> of each, and
+be run at any point, even after a lab that stopped halfway, and <code>remove-lab.sh --reset</code> puts the lab back to its
+starting certificates instead. The web interface can run both (<a href="../gui/README.md#the-lab-pages">The lab pages</a>). Options: <code>--help</code> of each, and
 <a href="LAB.html#the-lab-scripts">The lab scripts</a>.</p>
 <h3 id="the-test-suites-and-the-documentation-tools">The test suites and the documentation tools</h3>
 <p>For maintainers. Before changing a script, run the suites that need no BIG-IP (<code>tests/offline.sh</code>,

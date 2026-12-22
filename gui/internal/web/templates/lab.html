@@ -1,0 +1,69 @@
+{{define "content"}}
+<h1>Training lab</h1>
+<p>A practice lab on a BIG-IP pair: three virtual servers, three client-ssl profiles (one with an RSA and an ECDSA certificate) and their certificates, all named <code>lab-*</code>, plus renewed certificates for you to deploy with this interface. <a href="https://github.com/lothortech/f5-cert-push/blob/main/docs/LAB.md">docs/LAB.md</a> describes the exercises.</p>
+<p><small>It uses the BIG-IPs of the configuration as they are: their pinned host keys and the SSH key the tool already uses (for root). Nothing else is authorised on them. A build refuses a pair that is not In Sync, or that has <code>lab-*</code> objects already.</small></p>
+{{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{if not .Data.Found}}<p class="msg bad">The lab scripts (<code>lab/build-lab.sh</code> and <code>lab/remove-lab.sh</code>) were not found beside the tool, so nothing can be run from here.</p>{{end}}
+
+{{with .Data.State}}
+<section class="card">
+  <h2>The lab {{if .Built}}is built{{else}}build did not finish{{end}}</h2>
+  <p>On <strong>{{.Active}}</strong>{{if .Standby}} and {{.Standby}}{{end}}, started {{stamp .Started}} by {{.By}}.{{if $.Data.JobLink}} <a href="/jobs/{{.LastJob}}">The last lab job</a>{{end}}</p>
+  {{if not .Built}}<p class="msg warn">The build stopped part way, or is still running ({{if $.Data.JobLink}}see <a href="/jobs/{{.LastJob}}">its job</a>{{else}}its job is no longer kept{{end}}). When it has stopped, remove what it made with Remove below.</p>{{end}}
+  {{if $.Data.VS}}<p>Virtual servers: {{join $.Data.VS ", "}}</p>{{end}}
+  {{if $.Data.Info}}<details><summary>Lab summary</summary><pre>{{$.Data.Info}}</pre></details>{{end}}
+</section>
+{{end}}
+
+{{if .Data.Files}}
+<section class="card">
+  <h2>The certificates you were "sent"</h2>
+  <p>Renewed certificates, as a CA delivers them, plus some bad ones that must be refused. Download them, then load them on the <a href="/certs">Certificates</a> page, add the deployments on the <a href="/config">Configuration</a> page (or let <a href="/discover">Discover</a> draft them), and deploy. <a href="/lab/received.zip">Download all (zip)</a></p>
+  <table><thead><tr><th>File</th><th>Size</th></tr></thead><tbody>
+  {{range .Data.Files}}<tr><td><a href="/lab/file?f={{.Path}}">{{.Path}}</a></td><td>{{.Size}}</td></tr>{{end}}
+  </tbody></table>
+  <p><small>The .pfx and the encrypted key use the password <code>lab</code>. These are throwaway lab keys, made on this server for this lab only.</small></p>
+</section>
+{{end}}
+
+{{if and (not .Data.State) (not .Data.Exists)}}
+<form method="post" action="/lab/build" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Build the lab</h2>
+  {{if .Data.Bigips}}
+  <label>Active BIG-IP <select name="bigip" required>{{range .Data.Bigips}}<option value="{{.Name}}">{{.Name}} ({{.Host}})</option>{{end}}</select></label>
+  <label>Standby BIG-IP <select name="standby"><option value="">none (a standalone BIG-IP)</option>{{range .Data.Bigips}}<option value="{{.Name}}">{{.Name}} ({{.Host}})</option>{{end}}</select></label>
+  <label>Virtual server addresses (optional: three unused IPv4 addresses, separated by commas)
+    <input name="vs_ips" maxlength="60" placeholder="leave empty: .201-.203 of the BIG-IP's first /24 self IP, or the next free ones"></label>
+  <label>To confirm, type the name of the active BIG-IP <input name="confirm" required autocomplete="off"></label>
+  <button type="submit" class="danger">Build the lab</button>
+  <p><small>This creates the lab-* objects on the active unit and synchronises the pair. It takes a minute or two.</small></p>
+  {{else}}<p>Add the BIG-IPs first, on the <a href="/ssh">SSH keys</a> page.</p>{{end}}
+</form>
+{{end}}
+
+{{if and .Data.State .Data.State.Built}}
+<form method="post" action="/lab/reset" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Reset the lab</h2>
+  <p>Puts the three profiles back to their starting certificates and removes what was added during the lab: the certificates and keys this interface installed, other <code>lab-*</code> profiles and virtual servers, and the lab's backup sets. The certificate files above stay the same, so you can do the exercises again. Your configuration is not changed.</p>
+  <label>To confirm, type the name of the active BIG-IP ({{.Data.State.Active}}) <input name="confirm" required autocomplete="off"></label>
+  <button type="submit" class="danger">Reset the lab</button>
+</form>
+{{end}}
+
+{{if or .Data.State .Data.Exists .Data.Bigips}}
+<form method="post" action="/lab/remove" class="card narrow">
+  <input type="hidden" name="csrf" value="{{.CSRF}}">
+  <h2>Remove the lab</h2>
+  <p>Removes every <code>lab-*</code> virtual server, profile, certificate, key and backup set{{if .Data.Exists}}, and the lab's files on this server{{end}}, whoever made them, and synchronises the pair if it was In Sync. Anything outside the lab that still uses a lab item is reported and left alone. Your configuration is not changed: remove its lab deployments yourself.</p>
+  {{with .Data.State}}<p>From <strong>{{.Active}}</strong>{{if .Standby}} and {{.Standby}}{{end}}.</p>
+  {{else}}
+  <label>Active BIG-IP <select name="bigip" required>{{range .Data.Bigips}}<option value="{{.Name}}">{{.Name}} ({{.Host}})</option>{{end}}</select></label>
+  <label>Standby BIG-IP <select name="standby"><option value="">none, or found by itself</option>{{range .Data.Bigips}}<option value="{{.Name}}">{{.Name}} ({{.Host}})</option>{{end}}</select></label>
+  {{end}}
+  <label>To confirm, type the name of the active BIG-IP{{with .Data.State}} ({{.Active}}){{end}} <input name="confirm" required autocomplete="off"></label>
+  <button type="submit" class="danger">Remove the lab</button>
+</form>
+{{end}}
+{{end}}

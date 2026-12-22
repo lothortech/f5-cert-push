@@ -172,7 +172,8 @@ A, B or C.
 Lab only: everything they create on the BIG-IP is named `lab-*`, and `remove-lab.sh` removes every `lab-*`
 item it finds, whoever made it. **Do not run either on a BIG-IP that has objects of its own named `lab-*`.**
 `build-lab.sh` asks you to confirm each BIG-IP's SSH host key before logging in; `remove-lab.sh --cleanup` can
-be run at any point, even after a lab that stopped halfway. Options: `--help` of each, and
+be run at any point, even after a lab that stopped halfway, and `remove-lab.sh --reset` puts the lab back to its
+starting certificates instead. The web interface can run both ([The lab pages](../gui/README.md#the-lab-pages)). Options: `--help` of each, and
 [The lab scripts](LAB.md#the-lab-scripts).
 
 ### The test suites and the documentation tools

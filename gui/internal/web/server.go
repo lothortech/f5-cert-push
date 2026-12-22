@@ -147,6 +147,12 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /ssh/hostkey", s.signedIn(s.needEdit(s.postSSHHostKey)))
 	mux.HandleFunc("POST /ssh/pin", s.signedIn(s.needEdit(s.postSSHPin)))
 	mux.HandleFunc("POST /ssh/test", s.signedIn(s.needEdit(s.postSSHTest)))
+	mux.HandleFunc("GET /lab", s.signedIn(s.needEdit(s.needLab(s.getLab))))
+	mux.HandleFunc("POST /lab/build", s.signedIn(s.needEdit(s.needLab(s.postLabBuild))))
+	mux.HandleFunc("POST /lab/reset", s.signedIn(s.needEdit(s.needLab(s.postLabReset))))
+	mux.HandleFunc("POST /lab/remove", s.signedIn(s.needEdit(s.needLab(s.postLabRemove))))
+	mux.HandleFunc("GET /lab/file", s.signedIn(s.needEdit(s.needLab(s.getLabFile))))
+	mux.HandleFunc("GET /lab/received.zip", s.signedIn(s.needEdit(s.needLab(s.getLabZip))))
 	mux.HandleFunc("GET /users", s.signedIn(s.needUsers(s.getUsers)))
 	mux.HandleFunc("POST /users", s.signedIn(s.needUsers(s.postUser)))
 	mux.HandleFunc("GET /account", s.signedIn(s.getAccount))
@@ -171,7 +177,8 @@ func (s *Server) guard(next http.Handler) http.Handler {
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("X-Frame-Options", "DENY")
-		h.Set("Referrer-Policy", "no-referrer")
+		// not "no-referrer": with it browsers send "Origin: null" on our own forms, which the check below refuses
+		h.Set("Referrer-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		if s.isSecure(r) {
 			h.Set("Strict-Transport-Security", "max-age=31536000")
@@ -311,6 +318,8 @@ type page struct {
 	// Alerts counts what the banner shows (unacknowledged alerts), AlertSev the most serious of them.
 	Alerts   int
 	AlertSev string
+	// Lab: the training-lab pages are turned on.
+	Lab bool
 }
 
 func (s *Server) render(w http.ResponseWriter, name string, status int, p page) {
@@ -330,7 +339,7 @@ func (s *Server) render(w http.ResponseWriter, name string, status int, p page) 
 }
 
 func (s *Server) pageFor(ss *session, title string, data any) page {
-	return page{Title: title, User: ss.User, Role: ss.Role, CSRF: ss.CSRF, Data: data}
+	return page{Title: title, User: ss.User, Role: ss.Role, CSRF: ss.CSRF, Data: data, Lab: s.acc.labOn()}
 }
 
 // maxUploadBody caps a certificate upload: 10 files of 1 MiB, plus the form's own overhead.
