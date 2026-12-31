@@ -59,7 +59,7 @@
 #   -h, --help        this help
 set -euo pipefail
 
-VERSION="2.7.0"
+VERSION="2.8.0"
 HM="${HOME:-$(cd ~ 2>/dev/null && pwd || echo .)}"
 HOST="" PEER="" PORT=22 BUSER=root KEY="" OUT="$HM/f5-cert-push-lab" VSIPS="" DOSYNC=1 YES=0
 TKEY="$HM/.ssh/f5_push_ecdsa" TCOMMENT="f5-cert-push-lab" KH="$HM/.ssh/known_hosts" NOTOOL=0 BATCH=0
@@ -168,10 +168,11 @@ for h in "${UNITS[@]}"; do
   k="$(ssh-keyscan -T 10 -p "$PORT" -t ecdsa "$h" 2>/dev/null | grep -v '^#')" || k=""
   [[ -n "$k" ]] || die "$h: no answer on TCP $PORT (check the address, and that this machine can reach it); nothing was changed"
   HKFP[$h]="$(ssh-keygen -lf <(printf '%s\n' "$k") | awk '{print $2; exit}')"
-  blob="$(printf '%s\n' "$k" | awk '{print $3; exit}')"
-  if [[ -f "$KH" ]] && ssh-keygen -F "$kn" -f "$KH" 2>/dev/null | grep -q ' ecdsa-sha2-'; then
-    ssh-keygen -F "$kn" -f "$KH" 2>/dev/null | grep -qF " $blob"       || die "$h: its host key (${HKFP[$h]}) is not the one in $KH. If the BIG-IP was rebuilt, remove the old entry (ssh-keygen -R $kn) and run this again; otherwise find out why"
-  elif [[ -f "$KH" ]] && ssh-keygen -F "$kn" -f "$KH" 2>/dev/null | grep -qv '^#'; then
+  blob="$(awk '{print $3; exit}' <<<"$k")"
+  known=""; [[ ! -f "$KH" ]] || known="$(ssh-keygen -F "$kn" -f "$KH" 2>/dev/null || true)"   # (read whole: "| grep -q" can break the pipe)
+  if grep -q ' ecdsa-sha2-' <<<"$known"; then
+    grep -qF " $blob" <<<"$known" || die "$h: its host key (${HKFP[$h]}) is not the one in $KH. If the BIG-IP was rebuilt, remove the old entry (ssh-keygen -R $kn) and run this again; otherwise find out why"
+  elif [[ -n "$known" ]] && grep -qv '^#' <<<"$known"; then
     :   # pinned with another key type: ssh checks that one at the login (StrictHostKeyChecking=yes)
   else
     NEWK+=("$h"); HKLINE[$h]="$k"
@@ -232,10 +233,10 @@ done
 echo "LABITEMS|$n"
 EOF
 )" || die "cannot read the BIG-IP"
-val() { printf '%s\n' "$PROBE" | awk -F'|' -v k="$1" '$1 == k {print $2; exit}'; }
+val() { awk -F'|' -v k="$1" '$1 == k {print $2; exit}' <<<"$PROBE"; }
 VER="$(val VERSION)"; FO="$(val FAILOVER)"; SELF="$(val SELF)"
 [[ -n "$VER" ]] || die "the BIG-IP did not return a version (is tmsh available to $BUSER?)"
-[[ "$(printf '%s\n' "$PROBE" | awk -F'|' '$1=="MCP"{print $2 "|" $3}')" == "running|full-config-load-succeed" ]] || die "the BIG-IP configuration is not fully loaded"
+[[ "$(awk -F'|' '$1=="MCP"{print $2 "|" $3}' <<<"$PROBE")" == "running|full-config-load-succeed" ]] || die "the BIG-IP configuration is not fully loaded"
 [[ "$FO" == active ]] || die "$HOST is '$FO', not active: build the lab on the active unit"
 LAB="$(val LABITEMS)"
 (( ${LAB:-0} == 0 )) || die "$HOST already has $LAB lab item(s) (lab-*): remove them first with ./lab/remove-lab.sh --host $HOST"
@@ -261,32 +262,32 @@ EOF
 fi
 GSTAT=""
 if [[ -n "$GROUP" ]]; then
-  GSTAT="$(printf '%s\n' "$PROBE" | awk -F'|' -v g="$GROUP" '$1 == "DGSTATUS" && $2 == g {print $3; exit}')"
+  GSTAT="$(awk -F'|' -v g="$GROUP" '$1 == "DGSTATUS" && $2 == g {print $3; exit}' <<<"$PROBE")"
   if (( DOSYNC )) && [[ "$GSTAT" != "In Sync" ]]; then
     die "device group $GROUP is '${GSTAT:-unknown}', not In Sync. Synchronising the lab would also copy whatever else is pending. Resolve it first, or use --no-sync"
   fi
 fi
 
 # ---- the virtual server addresses -------------------------------------------------
-used="$(printf '%s\n' "$PROBE" | awk -F'|' '$1 == "VADDR" || $1 == "SELFIP" {sub(/\/.*/, "", $2); sub(/%.*/, "", $2); print $2}')"
+used="$(awk -F'|' '$1 == "VADDR" || $1 == "SELFIP" {sub(/\/.*/, "", $2); sub(/%.*/, "", $2); print $2}' <<<"$PROBE")"
 if [[ -n "$VSIPS" ]]; then
   IFS=, read -r -a VS <<<"$VSIPS"
   (( ${#VS[@]} == 3 )) || die "--vs-ips needs exactly three addresses (A,B,C)"
 else
-  sip="$(printf '%s\n' "$PROBE" | awk -F'|' '$1 == "SELFIP" && $2 ~ /^[0-9.]+(%[0-9]+)?\/24$/ {print $2; exit}')"
+  sip="$(awk -F'|' '$1 == "SELFIP" && $2 ~ /^[0-9.]+(%[0-9]+)?\/24$/ {print $2; exit}' <<<"$PROBE")"
   [[ -n "$sip" ]] || die "no IPv4 /24 self IP found to choose virtual server addresses from: give --vs-ips A,B,C"
   base="${sip%%[/%]*}"; base="${base%.*}"
   VS=()
   for h in $(seq 201 250); do
     a="${base}.${h}"
-    printf '%s\n' "$used" | grep -qx "$a" && continue
+    grep -qx "$a" <<<"$used" && continue
     VS+=("$a"); (( ${#VS[@]} == 3 )) && break
   done
   (( ${#VS[@]} == 3 )) || die "could not find three free addresses in ${base}.201-250: give --vs-ips A,B,C"
 fi
 for a in "${VS[@]}"; do
   [[ "$a" =~ ^[0-9]{1,3}(\.[0-9]{1,3}){3}$ ]] || die "not an IPv4 address: $a"
-  printf '%s\n' "$used" | grep -qx "$a" && die "$a is already used on the BIG-IP (a virtual address or self IP)"
+  grep -qx "$a" <<<"$used" && die "$a is already used on the BIG-IP (a virtual address or self IP)"
 done
 
 echo

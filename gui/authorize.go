@@ -194,7 +194,7 @@ func readSecret(fromStdin bool, prompt string) (string, error) {
 // runs this, a file another account may have written is no proof of what the console showed, so it is asked again
 // before anything is sent. It returns the key, and the login must accept only that one. typed: the file was named on this command line; any other is written with the service's rights only.
 func pinHostKey(ctx context.Context, t sshkey.Target, given, data string, typed bool) (ssh.PublicKey, error) {
-	key, err := sshkey.ScanHostKey(ctx, t.Host, t.Port, 15*time.Second)
+	key, err := sshkey.ScanHostKey(ctx, t.Host, t.Port, t.KnownHosts, 15*time.Second)
 	if err != nil {
 		return nil, fmt.Errorf("cannot reach %s:%d: %w", t.Host, t.Port, err)
 	}

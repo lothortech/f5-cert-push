@@ -17,7 +17,7 @@ certificates.
 
 | Your situation | Path | Main guide |
 |---|---|---|
-| You want to learn the tool or rehearse a change, on a **lab** BIG-IP | **A. Lab** | [LAB.md](LAB.md) |
+| You want to learn the tool or rehearse a change, on a **lab** BIG-IP | **A. Lab** | [LAB.md](LAB.md), or [LAB-WEB.md](LAB-WEB.md) in the web interface |
 | **You** renew certificates by hand (a CA emails you the files) and push them from your own Linux machine | **B. By hand** | [USER-GUIDE.md](USER-GUIDE.md) |
 | A Linux server renews certificates **automatically with certbot** (Let's Encrypt or another ACME CA) | **C. certbot** | [SETUP.md](SETUP.md) + [OPERATIONS.md](OPERATIONS.md) |
 | Certificates are bought or issued elsewhere and **several people upload them** to a server, which pushes them from cron | **D. Upload server** | [SETUP.md](SETUP.md) + [MANUAL-UPLOAD.md](MANUAL-UPLOAD.md) |

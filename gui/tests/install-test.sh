@@ -89,6 +89,33 @@ expect "unsafe data path" 1 run "$work/s6" --data '/var/lib/x y'
 expect "unknown option" 1 run "$work/s7" --bogus
 expect "bad account name" 1 run "$work/s8" --user 'Bad Name'
 expect "no tool" 1 bash "$inst" --stage "$work/s9" --from "$dist" --tool "$work/none.sh"
+# --listen, --allow and --port are checked before anything else
+says() { expect "$1" "$2" "${@:4}"; grep -qF -- "$3" <<<"$out" && ok || bad "$1: no '$3' in: $out"; }
+says "--listen alone" 1 "needs --allow" bash "$inst" --check --listen 192.0.2.1
+says "--allow alone" 1 "go with --listen" bash "$inst" --check --allow 192.0.2.1
+says "--listen with a name" 1 "not a name" bash "$inst" --check --listen server.example --allow 192.0.2.1
+says "--listen everywhere" 1 "name one address" bash "$inst" --check --listen 0.0.0.0 --allow 192.0.2.1
+says "--listen everywhere, IPv6" 1 "name one address" bash "$inst" --check --listen :: --allow 192.0.2.1
+says "--allow with a name" 1 "give addresses" bash "$inst" --check --listen 127.0.0.1 --allow any
+says "a port out of range" 1 "between 1 and 65535" bash "$inst" --check --listen 127.0.0.1 --allow 192.0.2.1 --port 70000
+says "a low port" 1 "without privileges" bash "$inst" --check --listen 127.0.0.1 --allow 192.0.2.1 --port 443
+says "another machine's address" 1 "not an address of this machine" bash "$inst" --check --listen 192.0.2.1 --allow 192.0.2.1
+expect "--listen in a stage" 1 run "$work/s11" --listen 127.0.0.1 --allow 192.0.2.1
+
+# --check: a machine without some programs hears of all of them at once, and how to install them
+mkdir "$work/bin"; for f in /usr/bin/* /bin/*; do ln -sf "$f" "$work/bin/" 2>/dev/null; done
+rm -f "$work"/bin/{ssh,ssh-keygen,ssh-keyscan,cmp,openssl,curl,wget,apt-get,dnf,yum,zypper}
+lean() { PATH="$work/bin" /bin/bash "$inst" --check "$@"; }
+printf '#!/bin/sh\n' >"$work/bin/apt-get"; chmod +x "$work/bin/apt-get"
+says "missing programs" 1 "not found: ssh ssh-keygen ssh-keyscan" lean
+for t in "not found: cmp" "not found: openssl" "nothing was changed" "apt-get install -y curl diffutils openssh-client openssl"; do grep -qF -- "$t" <<<"$out" && ok || bad "missing programs: no '$t' in: $out"; done
+mv "$work/bin/apt-get" "$work/bin/dnf"
+says "missing programs, dnf" 1 "sudo dnf install -y curl diffutils openssh-clients openssl" lean
+if [[ $EUID -ne 0 ]]; then
+  says "--check without root says so" 1 "not running as root" bash "$inst" --check --from "$dist"
+  says "an install without root" 1 "run this as root" bash "$inst" --from "$dist"
+fi
+
 # uninstall in the stage
 expect "uninstall" 0 bash "$inst" --stage "$st" --uninstall
 [[ ! -e "$st/usr/local/bin/f5-cert-push-gui" && ! -e "$u" && ! -e "$st/etc/logrotate.d/f5-cert-push-gui" && -d "$st/var/lib/f5-test" ]] && ok || bad "uninstall left the program or removed the data"

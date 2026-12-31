@@ -159,6 +159,8 @@ obj_count() { # obj_count KIND GLOB-FRAGMENT
 obj_exists() { [[ -n "$(f5 "tmsh -q list sys file ssl-$1 $2 2>/dev/null")" ]]; }
 remote_backups() { f5 "ls -1 /shared/cert-backups/$1 2>/dev/null | grep -cE '^[0-9]{8}-[0-9]{6}\$'" 2>/dev/null || true; }
 local_backups()  { ls -1 "$BK/t/$1" 2>/dev/null | grep -cE '^[0-9]{8}-[0-9]{6}$' || true; }
+export F5_SUITE_ID="$$"   # marks what this suite starts, so that another run of the tool on this machine is not counted
+stray_ssh() { local p n=0; for p in $(pgrep -f 'f5-cert-push\.[A-Za-z0-9]+/cm-'); do ! tr '\0' '\n' <"/proc/$p/environ" 2>/dev/null | grep -x "F5_SUITE_ID=$F5_SUITE_ID" >/dev/null || n=$((n+1)); done; echo "$n"; }
 stage_left()     { f5 "ls -d /var/tmp/f5-cert-push.* 2>/dev/null | wc -l"; }
 newest_backup()  { f5 "ls -1 /shared/cert-backups/$1 2>/dev/null | grep -E '^[0-9]{8}-[0-9]{6}\$' | sort | tail -1"; }
 snapshot() {  # everything a no-op must leave unchanged
@@ -310,7 +312,7 @@ expect_eq "$(stat -c %a "$BK/t/zzz-cert/$B1/restore-$B1.sh")" "600" "backup file
 expect_eq "$(stage_left)" "0" "no staging directory is left on the BIG-IP"
 expect_eq "$(ls -A "$LOCKS" 2>/dev/null | wc -l)" "0" "the lock was released"
 expect_true "the BIG-IP-side lock was released" f5 "test ! -d /var/run/f5-cert-push.lock"
-expect_eq "$(pgrep -fc 'f5-cert-push\.[A-Za-z0-9]+/cm-' || true)" "0" "no shared SSH connection is left running by the tool"
+expect_eq "$(stray_ssh)" "0" "no shared SSH connection is left running by the tool"
 expect_true "the log file recorded the run" grep -q "UPDATED\|done; rollback" "$PUSH_LOG"
 fi
 
@@ -608,7 +610,7 @@ for T in 2 4 6 8 11 14; do
   expect_eq "$LEFT" "0" "after ${T}s: no staging directory left on the BIG-IP"
   expect_eq "$(ls -A "$LOCKS" 2>/dev/null | wc -l)" "0" "after ${T}s: the lock was released"
   expect_true "after ${T}s: the BIG-IP-side lock was released" f5 "test ! -d /var/run/f5-cert-push.lock"
-  sleep 1; expect_eq "$(pgrep -fc 'f5-cert-push\.[A-Za-z0-9]+/cm-' || true)" "0" "after ${T}s: no stray shared SSH connection left by the tool"
+  sleep 1; expect_eq "$(stray_ssh)" "0" "after ${T}s: no stray shared SSH connection left by the tool"
   OKALL=1
   for p in zzz-t1 zzz-t2; do
     c="$(bound_cert "$p" e1)"; h="$(bound_chain "$p" e1)"; k="$(bound_key "$p" e1)"

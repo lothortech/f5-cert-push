@@ -177,6 +177,14 @@ main details > summary { margin: 8px 0; color: var(--link); font-weight: 500; }
 
 button { height: 36px; padding: 0 16px; border: 1px solid transparent; border-radius: 4px; background: var(--btn); color: #fff; font: 600 .8125rem/1 var(--sans); white-space: nowrap; cursor: pointer; }
 button:hover { background: var(--btn-hover); }
+.btn, .btn:visited { display: inline-flex; align-items: center; height: 36px; padding: 0 16px; border-radius: 4px; background: var(--btn); color: #fff; font: 600 .8125rem/1 var(--sans); white-space: nowrap; }
+main a.btn, main a.btn:visited { color: #fff; }
+main a.btn:hover { background: var(--btn-hover); color: #fff; text-decoration: none; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-bottom: 12px; }
+.head h1 { margin: 0; }
+.guide { max-width: 100ch; }
+.hint { display: block; max-width: 44ch; white-space: normal; }
+main [id] { scroll-margin-top: calc(var(--head) + 16px); }
 button.danger { background: var(--danger-btn); }
 button.danger:hover { background: var(--danger-btn-hover); }
 button.plain, td button, button[data-copy] { background: var(--bg-surface); border-color: var(--border-strong); color: var(--text); }

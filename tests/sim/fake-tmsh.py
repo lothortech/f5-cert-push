@@ -473,7 +473,8 @@ class Tmsh:
         a = [x for x in a if x not in ("recursive", "one-line")]
         if a[:2] == ["cm", "device"]:
             for d in sorted([self.st["name"]] + list(self.st["peers"])):
-                self.out.append("cm device %s { hostname %s self-device %s }" % (d, d, "true" if d == self.st["name"] else "false"))
+                ip = self.st.get("mgmt", {}).get(d, "none")
+                self.out.append("cm device %s { hostname %s management-ip %s self-device %s unicast-address { { effective-ip management-ip effective-port cap ip management-ip } } }" % (d, d, ip, "true" if d == self.st["name"] else "false"))
             return
         if a[:2] == ["cm", "device-group"]:
             names = a[2:3] if len(a) > 2 else sorted(self.st["groups"])
@@ -984,7 +985,7 @@ def init(root, mode, version):
         if mode == "pair":
             groups["dg-failover"] = {"type": "sync-failover", "auto": "disabled", "members": names}
         st = {"name": name, "version": version, "failover": fo, "phase": "running", "lastload": "full-config-load-succeed",
-              "quote_details": False, "groups": groups, "inject": {},
+              "quote_details": False, "groups": groups, "inject": {}, "mgmt": {u[1]: u[2] for u in units},
               "peers": {n2: os.path.join(root, d2) for d2, n2, _, _ in units if n2 != name},
               "commit": {"orig": names[0], "n": 0},
               "cfg": {"partitions": ["Common"], "certs": {}, "keys": {}, "virtuals": {}, "rules": {},

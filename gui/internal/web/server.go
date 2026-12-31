@@ -152,6 +152,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /lab/build", s.signedIn(s.needEdit(s.needLab(s.postLabBuild))))
 	mux.HandleFunc("POST /lab/reset", s.signedIn(s.needEdit(s.needLab(s.postLabReset))))
 	mux.HandleFunc("POST /lab/remove", s.signedIn(s.needEdit(s.needLab(s.postLabRemove))))
+	mux.HandleFunc("GET /lab/guide", s.signedIn(s.needEdit(s.needLab(s.getLabGuide))))
 	mux.HandleFunc("GET /lab/file", s.signedIn(s.needEdit(s.needLab(s.getLabFile))))
 	mux.HandleFunc("GET /lab/received.zip", s.signedIn(s.needEdit(s.needLab(s.getLabZip))))
 	mux.HandleFunc("GET /users", s.signedIn(s.needUsers(s.getUsers)))

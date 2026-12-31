@@ -28,7 +28,7 @@ hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
-</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html" class="cur">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="testing">Testing</h1>
+</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html" class="cur">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a><a href="LAB-WEB.html">Lab: the web interface</a></nav><main><h1 id="testing">Testing</h1>
 <p>There are six suites in <code>tests/</code>: five that need no BIG-IP (one of them runs the BIG-IP suite against an emulated BIG-IP), and one that runs against a lab BIG-IP (or HA
 pair). Together they are the evidence that the tool behaves as documented. <strong>Run all of them after any change
 to the scripts.</strong></p>
@@ -140,6 +140,8 @@ BIG-IP name it also runs a read-only discovery on it.</p>
 restore, stale pages, unwritable folder); <code>e2e.sh</code> also saves a change and refuses a bad one through the real tool's
 <code>--validate</code>, on a copy of the configuration.</p>
 <p>The installer is tested by <code>gui/tests/install-test.sh</code> (39 checks in <code>--stage</code> mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps <code>.prev</code> and the data, a re-run without options, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with <code>--purge</code>. <code>run_record_mode</code> has its own case in <code>tests/regress.sh</code>.</p>
+<p><code>gui/tests/e2e-lab-guide.sh GUI_BINARY SIMSSH</code> does every exercise of <a href="LAB-WEB.html">LAB-WEB.html</a> through the web interface
+against an emulated pair, from adding the two units to removing the lab. It needs no root and no BIG-IP.</p>
 <p><code>gui/tests/e2e-install.sh</code> is a new server from start to finish, as root on a machine with systemd: it runs the installer with
 no configuration, does everything else through the pages of the real, hardened service (add the BIG-IPs, key, <code>authorize-key</code>,
 pinning, login test, configuration, upload, dry run, deploy, check, draft, rollback), runs a real cron job and the certbot hook,
@@ -343,6 +345,63 @@ own connections) and pins nothing outside its temporary directory.</p>
 <tr>
 <td><strong>s28</strong> <code>--json</code> and run records (2.5.0)</td>
 <td>needs <code>python3</code> to read the JSON. <code>--discover --json</code>, <code>--check --json</code> (current: exit 0, <code>UPTODATE</code>; outdated: exit 4, <code>OUTDATED</code>), <code>--deploy --json</code> (the result names the backup set), <code>--list-backups --json</code> (that set is listed on the BIG-IP and locally), an unknown deployment (exit 2, still one valid document); stdout is only the JSON, the text is on stderr; read-only actions leave no run record, each <code>--check</code> leaves one (mode 0600, with trigger, mode and result), and <code>F5_CERT_PUSH_TRIGGER</code> sets the trigger</td>
+</tr>
+</tbody>
+</table>
+<h2 id="results-for-280">Results for 2.8.0</h2>
+<table>
+<thead>
+<tr>
+<th>Suite</th>
+<th>Where</th>
+<th>Result</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>f5.sh</code> (BIG-IP suite), every scenario s1-s28 and p1-p10</td>
+<td>webserver-101, as root, against the lab pair (f5a active, f5b standby, BIG-IP 17.1.3.4 VE)</td>
+<td>508 passed, 0 failed, 0 skipped; both units In Sync afterwards, with no test objects left</td>
+</tr>
+<tr>
+<td><code>gui/tests/e2e-live-lab.sh</code></td>
+<td>the same</td>
+<td>58 passed. Its first runs found two faults that the emulator had not shown (the host key type, and the other unit's address missing from the reminder); both are fixed, and the emulator now lists addresses as a BIG-IP does</td>
+</tr>
+<tr>
+<td><code>gui/tests/e2e-live.sh</code>, <code>gui/tests/e2e-live-ssh.sh</code></td>
+<td>the same</td>
+<td>20 passed; all passed</td>
+</tr>
+<tr>
+<td><code>offline.sh</code>, <code>regress.sh</code>, <code>sort.sh</code></td>
+<td>webserver-101</td>
+<td>267 passed; 86 passed, 1 skipped; 73 passed</td>
+</tr>
+<tr>
+<td><code>install.sh</code></td>
+<td>webserver-101, as root</td>
+<td>154 passed</td>
+</tr>
+<tr>
+<td><code>sim.sh single</code>; <code>sim.sh pair</code>, in three parts</td>
+<td>webserver-101</td>
+<td>361 passed; all passed</td>
+</tr>
+<tr>
+<td><code>gui/tests/install-test.sh</code>; <code>gui/tests/e2e-install.sh</code> as root; <code>gui/tests/e2e-lab-guide.sh</code></td>
+<td>webserver-101</td>
+<td>70 passed; 93 passed; 67 passed</td>
+</tr>
+<tr>
+<td><code>go vet</code>, <code>go test -race</code></td>
+<td>webserver-101</td>
+<td>all packages pass</td>
+</tr>
+<tr>
+<td><code>tools/check-docs.py</code></td>
+<td>Windows, Python 3</td>
+<td>OK</td>
 </tr>
 </tbody>
 </table>

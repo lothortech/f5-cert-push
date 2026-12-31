@@ -84,6 +84,8 @@ signin() { curl -s -o /dev/null -c $JAR -w '%{http_code}' -d user=boss --data-ur
 
 echo "== install on a machine with no configuration"
 inst() { $OPT/f5-cert-push-gui-install.sh --from "$dist" "$@" 2>&1; }
+out="$(inst --check)"; is $? 0 "--check finds the machine ready"
+[[ ! -e $DATA && ! -e /usr/local/bin/$SVC ]] && ok "and changes nothing" || bad "--check changed something"
 out="$(inst --config $CONF --user $A --data $DATA --no-init)"; rc=$?
 is $rc 0 "the installer succeeds"
 has "$out" "made a starter configuration" "it makes a starter configuration"
@@ -215,10 +217,29 @@ j="$(job /check)"; grep -q 'st-[A-Z]' <<<"$j" && ok "the interface works with it
 
 echo "== from another machine"
 ip="$(hostname -I | awk '{print $1}')"
-$SVC remote enable --data $DATA --listen "$ip" --allow "$ip/32" --tls self-signed >/dev/null 2>&1; systemctl restart $SVC; sleep 2
+gui() { curl -sk -o /dev/null -w '%{http_code}' "https://$ip:${1:-9446}/login"; }
+now() { sha256sum $DATA/settings.json /etc/systemd/system/$SVC.service 2>&1; systemctl show -p MainPID $SVC; }
+was="$(now)"
+out="$(inst --listen "$ip" --allow 0.0.0.0/0)"; is $? 1 "--allow for everyone is refused"; has "$out" "Nothing was changed" "before anything is changed"
+out="$(inst --listen 192.0.2.1 --allow "$ip")"; is $? 1 "--listen with another machine's address is refused"; has "$out" "it has: .*$ip" "and lists this machine's own"
+python3 -m http.server 9555 --bind "$ip" --directory $W/pki >/dev/null 2>&1 & blk=$!; sleep 1
+out="$(inst --listen "$ip" --allow "$ip" --port 9555)"; is $? 1 "a port that is in use is refused"; has "$out" "in use by another program (python3" "and says by what"
+is "$(now)" "$was" "the running service was not touched by any of these"
+out="$(inst --listen "$ip" --allow "$ip/32,198.51.100.0/24")"; is $? 0 "--listen and --allow open it"
+fp="$(echo | openssl s_client -connect "$ip:9446" 2>/dev/null | openssl x509 -noout -fingerprint -sha256 | cut -d= -f2)"
+has "$out" "https://$ip:9446/" "the installer says where"; has "$(tr -d ': ' <<<"$out" | tr a-f A-F)" "$(tr -d : <<<"$fp")" "with the fingerprint of the certificate that is served"
+is "$(stat -c '%U %a' $DATA/settings.json)" "$A 600" "the settings are the service account's and private"
+[[ ! -e $DATA/settings.json.prev ]] && ok "no copy of the old settings is left" || bad "settings.json.prev is left"
+mkdir $W/fake; printf '#!/bin/sh\n' >$W/fake/ss; chmod 755 $W/fake/ss; keep="$(sha256sum <$DATA/settings.json)"
+out="$(PATH="$W/fake:$PATH" inst --listen "$ip" --allow "$ip" --port 9555)"; is $? 1 "a new address the service cannot start on is a failure"
+is "$(sha256sum <$DATA/settings.json)" "$keep" "the old address is put back"; sleep 2; is "$(gui)" 200 "and the interface runs there again"
+kill $blk
 is "$(curl -sk -o /dev/null -w '%{http_code}' "https://$ip:9446/login")" 200 "HTTPS answers an allowed address"
 inst >/dev/null; is $? 0 "an upgrade with remote access on succeeds"
 is "$(curl -sk -o /dev/null -w '%{http_code}' "https://$ip:9446/login")" 200 "and keeps it"
+inst --listen "$ip" --allow "$ip" --port 9556 >/dev/null; is "$? $(gui 9556)" "0 200" "--port moves it"
+$SVC remote enable --data $DATA --listen "$ip" --allow "$ip/32" >/dev/null 2>&1; systemctl restart $SVC; sleep 2
+is "$(gui 9556)" 200 "remote enable without --port keeps the port"
 log="$(journalctl -u $SVC --since '-15 min' --no-pager | grep -i 'panic\|denied\|read-only file')"
 [[ -z "$log" ]] && ok "the service's log is clean" || bad "log" "$log"
 $OPT/f5-cert-push-gui-install.sh --uninstall --purge >/dev/null 2>&1

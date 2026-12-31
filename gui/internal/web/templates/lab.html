@@ -1,6 +1,6 @@
 {{define "content"}}
-<h1>Training lab</h1>
-<p>A practice lab on a BIG-IP pair: three virtual servers, three client-ssl profiles (one with an RSA and an ECDSA certificate) and their certificates, all named <code>lab-*</code>, plus renewed certificates for you to deploy with this interface. <a href="https://github.com/lothortech/f5-cert-push/blob/main/docs/LAB.md">docs/LAB.md</a> describes the exercises.</p>
+<div class="head"><h1>Training lab</h1><a class="btn" href="/lab/guide">Lab guide</a></div>
+<p>A practice lab on a BIG-IP pair: three virtual servers, three client-ssl profiles (one with an RSA and an ECDSA certificate) and their certificates, all named <code>lab-*</code>, plus renewed certificates for you to deploy with this interface. The <a href="/lab/guide">lab guide</a> has the exercises: discover, draft, deploy, bad certificates, roll back, an out-of-sync pair, a failover.</p>
 <p><small>It uses the BIG-IPs of the configuration as they are: their pinned host keys and the SSH key the tool already uses (for root). Nothing else is authorised on them. A build refuses a pair that is not In Sync, or that has <code>lab-*</code> objects already.</small></p>
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
 {{if not .Data.Found}}<p class="msg bad">The lab scripts (<code>lab/build-lab.sh</code> and <code>lab/remove-lab.sh</code>) were not found beside the tool, so nothing can be run from here.</p>{{end}}

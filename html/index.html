@@ -28,7 +28,7 @@ hr{border:0;border-top:1px solid var(--line);margin:2em 0}
 footer{margin-top:3em;color:var(--mut);font-size:13px}
 @media (max-width:820px){.wrap{display:block}nav{width:auto;height:auto;position:static;border-right:0;border-bottom:1px solid var(--line)}main{padding:20px 16px 60px}}
 @media print{nav,.copy{display:none}main{max-width:none;padding:0}pre{white-space:pre-wrap}}
-</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html" class="cur">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a></nav><main><h1 id="f5-cert-push">f5-cert-push</h1>
+</style></head><body><div class="wrap"><nav><p class="t">f5-cert-push</p><a href="index.html" class="cur">Overview</a><a href="USER-GUIDE.html">User guide (manual use)</a><a href="SCRIPTS.html">Scripts: which, when, in what order</a><a href="SETUP.html">Server and BIG-IP setup</a><a href="MANUAL-UPLOAD.html">Uploaded certificates</a><a href="CONFIGURATION.html">Configuration reference</a><a href="OPERATIONS.html">Operations</a><a href="SECURITY.html">Security</a><a href="TESTING.html">Testing</a><a href="REVIEW.html">Review brief</a><a href="CHANGELOG.html">Changelog</a><a href="LAB.html">Lab: hands-on walkthrough</a><a href="LAB-WEB.html">Lab: the web interface</a></nav><main><h1 id="f5-cert-push">f5-cert-push</h1>
 <p><strong>Safe, repeatable TLS certificate deployment for F5 BIG-IP</strong></p>
 <table>
 <thead>
@@ -40,7 +40,7 @@ footer{margin-top:3em;color:var(--mut);font-size:13px}
 <tbody>
 <tr>
 <td>Version</td>
-<td>2.7.0</td>
+<td>2.8.0</td>
 </tr>
 <tr>
 <td>What it is</td>
@@ -358,7 +358,8 @@ sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh
 </code></pre>
 <p>On a new server that is all the console work: the BIG-IPs, the SSH key, the configuration, the certificates and the
 deployments are then set up in the browser.</p>
-<p>It listens on <code>127.0.0.1:9446</code> only until the manager enables remote access, which needs an allow-list and HTTPS.
+<p>It listens on <code>127.0.0.1:9446</code> only, unless you let other machines in, which needs an allow-list and uses HTTPS:
+add <code>--listen IP --allow NETWORK</code> to the command above, or use the Settings page. <code>--check</code> only checks the server.
 See <a href="../gui/README.md">gui/README.md</a> to install and operate it, and <a href="../gui/SECURITY.md">gui/SECURITY.md</a> for what it
 protects and what it does not (no second factor yet; read it before exposing it).</p>
 <h2 id="manually-uploaded-certificates">Manually uploaded certificates</h2>
@@ -418,6 +419,10 @@ exits 4 when anything is out of date. See <a href="OPERATIONS.html">docs/OPERATI
 <tr>
 <td><a href="SCRIPTS.html">docs/SCRIPTS.html</a></td>
 <td><strong>Start here</strong>: every script, when to use it, who runs it, and the step-by-step order for each way of working, with links into the other guides</td>
+</tr>
+<tr>
+<td><a href="LAB-WEB.html">docs/LAB-WEB.html</a></td>
+<td><strong>Lab guide for the web interface</strong>: twelve exercises in the browser, from discovering a BIG-IP to a rollback and a failover</td>
 </tr>
 <tr>
 <td><a href="LAB.html">docs/LAB.html</a></td>

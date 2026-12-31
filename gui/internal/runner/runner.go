@@ -129,6 +129,12 @@ var actions = map[string]spec{
 	}},
 	// a draft configuration written from what is on the BIG-IP, to a new file: never the live one
 	"draft": {kind: slow, build: func(p Params) ([]string, error) {
+		if _, one := p["bigip"]; !one { // every BIG-IP: the tool then recognises the units of a pair
+			if err := want(p, map[string]func(string) bool{"path": ValidPath}); err != nil {
+				return nil, err
+			}
+			return []string{"--discover", "--write-config", p["path"]}, nil
+		}
 		if err := want(p, map[string]func(string) bool{"bigip": ValidName, "path": ValidPath}); err != nil {
 			return nil, err
 		}

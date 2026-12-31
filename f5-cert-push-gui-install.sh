@@ -4,12 +4,14 @@
 #   sudo ./f5-cert-push-gui-install.sh [options]
 #
 # What it does (nothing is run before the program's SHA-256 has been checked):
+#   0. checks that this machine has what is needed (root, systemd, the SSH client, ...) and stops with the full list,
+#      and the command that installs what is missing, before anything is changed;
 #   1. finds the program for this machine (x86-64 or arm64): in a folder given with --from, next to this script
 #      (dist/ or ./), or downloaded from the release (--url) together with its SHA256SUMS file;
 #   2. checks the program against SHA256SUMS and stops if it does not match;
 #   3. creates the service account (default f5gui, no login) and the data folder (mode 0700);
 #   4. installs the program as /usr/local/bin/f5-cert-push-gui and writes a hardened systemd unit;
-#   5. starts it (on 127.0.0.1:9446 only), and on an upgrade puts the old program back if the new one does not start;
+#   5. starts it (on 127.0.0.1:9446 only, unless --listen says otherwise), and on an upgrade puts the old program back if the new one does not start;
 #   6. offers to create the manager account at this console ("init").
 # No Go, Node, Python, database or web server is needed on this machine; it uses ssh, openssl and systemd,
 # which the tool needs anyway. Re-running it upgrades: the data folder and every account stay, and the options
@@ -19,6 +21,11 @@
 # belongs to the service account, so the BIG-IPs, certificates and deployments can all be set up in the browser.
 #
 # Options:
+#   --check           only check this machine (step 0): changes nothing, downloads nothing
+#   --listen IP       let other machines in, over HTTPS, at this address of this machine (needs --allow)
+#   --allow NET       who may connect: an address or a network such as 198.51.100.0/24; several with commas, or repeat it
+#   --port N          the port (default 9446; with --listen)
+#                     These three are saved in the interface's settings, so an upgrade keeps them without repeating them.
 #   --from DIR        folder holding f5-cert-push-gui-linux-ARCH and SHA256SUMS (no internet needed)
 #   --url URL         where to download from (default: the latest GitHub release of lothortech/f5-cert-push)
 #   --tool FILE       f5-cert-push.sh  (default: next to this script, /opt/f5-cert-push, /usr/local/bin)
@@ -53,10 +60,15 @@ info() { echo "==> $*" >&2; }
 warn() { echo "    warning: $*" >&2; }
 
 from="" url="$DEFAULT_URL" tool="" config="" svc_user="" data="" own_config=0
+listen="" allow="" port="" check_only=0
 rw_extra=() grant_backups="" do_init=1 do_start=1 uninstall=0 purge=0 stage=""
 
 while (($#)); do
   case "$1" in
+    --check) check_only=1; shift ;;
+    --listen) listen="${2:?--listen needs an IP address of this machine}"; shift 2 ;;
+    --allow) allow+="${allow:+,}${2:?--allow needs an address or a network}"; shift 2 ;;
+    --port) port="${2:?--port needs a number}"; shift 2 ;;
     --from) from="${2:?--from needs a folder}"; shift 2 ;;
     --url) url="${2:?--url needs an address}"; shift 2 ;;
     --tool) tool="${2:?--tool needs a file}"; shift 2 ;;
@@ -75,6 +87,17 @@ while (($#)); do
     *) die "unknown option $1 (see --help)" ;;
   esac
 done
+
+if [[ -n "$listen$allow$port" ]]; then
+  [[ -n "$listen" ]] || die "--allow and --port go with --listen IP (an address of this machine)"
+  [[ -n "$allow" ]] || die "--listen needs --allow: who may connect, an address or a network such as 198.51.100.0/24"
+  [[ -z "$stage" ]] || die "--listen is not allowed with --stage"
+  ((!uninstall)) || die "--listen is not allowed with --uninstall"
+  [[ "$listen" =~ ^[0-9a-fA-F.:]+$ ]] || die "--listen $listen: give an IP address, not a name or a port (the port goes in --port)"
+  [[ "$listen" != 0.0.0.0 && ! "$listen" =~ ^[0:]+$ ]] || die "--listen: name one address of this machine, not $listen"
+  [[ "$allow" =~ ^[0-9a-fA-F.:/,\ ]+$ ]] || die "--allow $allow: give addresses or networks, such as 198.51.100.7 or 198.51.100.0/24"
+  [[ -z "$port" ]] || { [[ "$port" =~ ^[0-9]{1,5}$ ]] && ((10#$port >= 1 && 10#$port <= 65535)); } || die "--port must be between 1 and 65535"
+fi
 
 [[ -z "$stage" ]] || { stage="${stage%/}"; [[ "$stage" == /* ]] || die "--stage must be an absolute path"; }
 # R is the root of everything that is written: empty on a real install.
@@ -114,8 +137,8 @@ for p in ${rw_extra[@]+"${rw_extra[@]}"}; do safe_path "$p" || die "--rw $p: use
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
-if [[ -z "$stage" && $EUID -ne 0 ]]; then die "run this as root (sudo)"; fi
-need() { command -v "$1" >/dev/null 2>&1 || die "$1 is needed and was not found"; }
+if [[ -z "$stage" && $EUID -ne 0 ]] && ((!check_only)); then die "run this as root: sudo $0"; fi
+PATH="$PATH:/usr/sbin:/sbin"   # useradd and runuser live there, and "su" does not always add it
 
 # ---- remove ----------------------------------------------------------------
 if ((uninstall)); then
@@ -136,15 +159,82 @@ if ((uninstall)); then
   exit 0
 fi
 
-# ---- what this machine is --------------------------------------------------
+# ---- does this machine have what is needed? --------------------------------
+problems=() missing=()
+problem() { problems+=("$1"); }
+have() { command -v "$1" >/dev/null 2>&1; }
+want() {  # want PACKAGE COMMAND...   PACKAGE is a name pkg_name knows
+  local pkg="$1" c lost=""; shift
+  for c in "$@"; do have "$c" || lost+=" $c"; done
+  [[ -z "$lost" ]] || { problem "not found:$lost"; missing+=("$pkg"); }
+}
+pm=""; for c in apt-get dnf yum zypper; do if have "$c"; then pm="$c"; break; fi; done
+pkg_name() {
+  case "$1:$pm" in
+    ssh:apt-get) echo openssh-client ;; ssh:*) echo openssh-clients ;;
+    accounts:apt-get) echo passwd ;; accounts:zypper) echo shadow ;; accounts:*) echo shadow-utils ;;
+    *) echo "$1" ;;
+  esac
+}
 case "$(uname -m)" in
   x86_64|amd64) arch=amd64 ;;
   aarch64|arm64) arch=arm64 ;;
-  *) die "unsupported machine type $(uname -m): the program is built for x86-64 and arm64" ;;
+  *) arch=""; problem "the machine type is $(uname -m): the program is built for x86-64 and arm64" ;;
 esac
-[[ "$(uname -s)" == Linux ]] || die "this installer is for Linux"
-need sha256sum; need install; need ssh; need openssl
-[[ -n "$stage" ]] || { need systemctl; need runuser; }
+[[ "$(uname -s)" == Linux ]] || problem "this is $(uname -s): the installer is for Linux"
+((BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 2))) || problem "bash is $BASH_VERSION: 4.2 or newer is needed"
+if [[ -z "$stage" ]]; then
+  [[ $EUID -eq 0 ]] || problem "not running as root: use sudo"
+  # this folder exists only where systemd is the running init system, which having systemctl does not prove
+  if ! have systemctl; then problem "systemd was not found: the interface runs as a systemd service"
+  elif [[ ! -d /run/systemd/system ]]; then problem "systemd is installed but did not start this machine (a container, or WSL without systemd=true in /etc/wsl.conf)"; fi
+  want accounts useradd
+  want util-linux runuser
+  have getent || problem "not found: getent"
+fi
+want ssh ssh ssh-keygen ssh-keyscan
+want openssl openssl
+want gawk awk
+want sed sed
+want grep grep
+want findutils find
+want diffutils cmp
+want coreutils sha256sum install timeout mktemp stat date tr cut sort head tail id wc cat paste realpath dirname basename
+if have date && ! date -d '2020-01-01' +%s >/dev/null 2>&1; then problem "date is not GNU date (BusyBox systems are not supported)"; fi
+asset="$BIN_NAME-linux-$arch"
+if [[ -z "$from" && ! ( -f "$here/dist/$asset" && -f "$here/dist/SHA256SUMS" ) && ! ( -f "$here/$asset" && -f "$here/SHA256SUMS.gui" ) ]]; then
+  have curl || have wget || { problem "not found: curl or wget, to download the program (or copy it here and use --from DIR)"; missing+=(curl); }
+fi
+if [[ -n "$listen" ]] && have ip; then
+  bits=32; [[ "$listen" != *:* ]] || bits=128
+  [[ -n "$(ip -o addr show to "$listen/$bits" 2>/dev/null)" ]] || problem "--listen $listen is not an address of this machine; it has: $(ip -o addr show scope global 2>/dev/null | awk '{sub("/.*", "", $4); printf "%s%s", s, $4; s=", "}')"
+fi
+# the port must be free, or be this service's already; an upgrade that keeps its address needs no look
+low="$(cat /proc/sys/net/ipv4/ip_unprivileged_port_start 2>/dev/null || echo 1024)"
+[[ -z "$port" ]] || ((10#$port >= low)) || problem "--port $port: the service runs without privileges and cannot use a port below $low"
+if [[ -z "$stage" ]] && have ss && [[ ( -n "$listen" && $EUID -eq 0 ) || ! -f "$unit" ]]; then
+  l="${listen:-127.0.0.1}"; [[ "$l" != *:* ]] || l="[$l]"
+  user="$(ss -Hltnp "sport = :${port:-9446}" 2>/dev/null | awk -v l="$l" '{a = $4; sub(/:[0-9]+$/, "", a); sub(/%.*/, "", a)} (a == l || a == "0.0.0.0" || a == "*" || a == "[::]") && !/"f5-cert-push-gu/ && !n++')"
+  [[ -z "$user" ]] || problem "port ${port:-9446} is in use by another program ($(sed -n 's/.*users:((\"\([^\"]*\)\".*/\1/p' <<<"$user" | grep . || echo unknown)); choose another with --listen IP --allow NET --port N"
+fi
+if ((${#problems[@]})); then
+  echo "$PROG: this machine is not ready, and nothing was changed:" >&2
+  printf '  - %s\n' "${problems[@]}" >&2
+  if ((${#missing[@]})); then
+    names="$(for c in "${missing[@]}"; do pkg_name "$c"; done | sort -u | tr '\n' ' ')"
+    case "$pm" in
+      "") echo "Install these packages with this system's package manager: $names" >&2 ;;
+      apt-get) echo "To install what is missing:  sudo apt-get update && sudo apt-get install -y ${names% }" >&2 ;;
+      *) echo "To install what is missing:  sudo $pm install -y ${names% }" >&2 ;;
+    esac
+  fi
+  exit 1
+fi
+v="$(openssl version 2>/dev/null | awk '{print $2}')"
+if [[ "$v" =~ ^([0-9]+)\.([0-9]+) ]] && ((BASH_REMATCH[1] < 1 || (BASH_REMATCH[1] == 1 && BASH_REMATCH[2] < 1))); then
+  warn "OpenSSL is $v: certificate chains cannot be verified before 1.1.0"
+fi
+if ((check_only)); then info "this machine has everything that is needed; nothing was changed"; exit 0; fi
 
 # ---- the tool and its configuration ---------------------------------------
 if [[ -z "$tool" ]]; then
@@ -165,7 +255,6 @@ sort_script="$(dirname "$tool")/f5-cert-sort.sh"
 # ---- get the program and check it -----------------------------------------
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-asset="$BIN_NAME-linux-$arch"
 if [[ -n "$from" ]]; then
   [[ -f "$from/$asset" && -f "$from/SHA256SUMS" ]] || die "$from must hold $asset and SHA256SUMS"
   cp -- "$from/$asset" "$from/SHA256SUMS" "$tmp/"
@@ -192,6 +281,13 @@ chmod 0755 "$tmp/$asset"
 if [[ -z "$stage" ]]; then
   newver="$("$tmp/$asset" version 2>&1 | head -1)" || die "the downloaded program does not run on this machine"
   info "program: $newver"
+fi
+remote_args=()
+if [[ -n "$listen" ]]; then
+  remote_args=(--listen "$listen" --allow "$allow"); [[ -z "$port" ]] || remote_args+=(--port "$port")
+  # the program's own rules for these, tried in a scratch folder before anything is changed
+  mkdir "$tmp/try"
+  err="$("$tmp/$asset" remote enable --data "$tmp/try" "${remote_args[@]}" 2>&1 >/dev/null)" || die "--listen/--allow: ${err#"$BIN_NAME": }. Nothing was changed"
 fi
 
 # ---- the service account and the data folder -------------------------------
@@ -483,6 +579,21 @@ fi
 
 # ---- start --------------------------------------------------------------------
 systemctl daemon-reload
+# Who may connect, from --listen and --allow. The settings before it are kept until the service has started with the
+# new ones. Copied as the service account: the folder is its own, so root must not follow names in it.
+old_settings=none
+if [[ -n "$listen" ]]; then
+  if as_svc test -f "$data/settings.json"; then as_svc cp -- "$data/settings.json" "$data/settings.json.prev"; old_settings=saved; else old_settings=absent; fi
+  "$bin" remote enable --data "$data" "${remote_args[@]}" >/dev/null || die "the address could not be saved; the program is installed. Try: sudo $BIN_NAME remote enable --listen IP --allow NETWORK"
+fi
+settings_back() {
+  case "$old_settings" in
+    saved) as_svc mv -f -- "$data/settings.json.prev" "$data/settings.json" ;;
+    absent) as_svc rm -f -- "$data/settings.json" ;;
+    *) return 0 ;;
+  esac
+  warn "--listen and --allow were not kept"
+}
 systemctl enable "$UNIT_NAME" >/dev/null 2>&1 || true
 if ((do_start)); then
   systemctl restart "$UNIT_NAME" || true
@@ -493,6 +604,7 @@ if ((do_start)); then
   done
   if ((!ok)); then
     journalctl -u "$UNIT_NAME" -n 15 --no-pager >&2 2>/dev/null || true
+    settings_back
     if ((had_prev)); then
       warn "the new program did not stay up: putting the previous one back"
       mv -f -- "$bin.prev" "$bin"
@@ -500,8 +612,9 @@ if ((do_start)); then
     fi
     die "the service did not start (see the log above; journalctl -u $UNIT_NAME)"
   fi
-  info "the service is running (127.0.0.1:9446, this machine only)"
+  info "the service is running"
 fi
+[[ "$old_settings" != saved ]] || as_svc rm -f -- "$data/settings.json.prev"
 
 # ---- the first account -------------------------------------------------------
 if ((do_init)) && [[ ! -s "$data/users.json" ]]; then
@@ -512,11 +625,31 @@ if ((do_init)) && [[ ! -s "$data/users.json" ]]; then
     info "no accounts yet: run   sudo $BIN_NAME init"
   fi
 fi
-cat >&2 <<DONE
-
-Done. Open http://127.0.0.1:9446/ on this machine (or through an SSH tunnel: ssh -L 9446:127.0.0.1:9446 HOST).
-To reach it from other machines, with HTTPS and an allow-list:
-  sudo $BIN_NAME remote enable --listen IP --allow NETWORK --tls self-signed   (then: systemctl restart $UNIT_NAME)
-Next, in the browser: "SSH keys" (add the BIG-IP, make the key, put it there, test the login), then "Configuration".
-Back up $data to keep the accounts. Upgrade: run this script again. Remove: $PROG --uninstall.
-DONE
+# where it answers now: the settings may be from now, from an earlier run or from the Settings page
+status="$("$bin" remote status --data "$data" 2>/dev/null || true)"
+at="$(sed -n 's/^listen  *//p' <<<"$status")"; from_where="$(sed -n 's/^allow  *//p' <<<"$status")"
+[[ "$at" =~ ^[][0-9a-zA-Z.:]+$ ]] || at="127.0.0.1:9446"
+{
+  echo; echo "Done."
+  if grep -q '^remote  *true' <<<"$status"; then
+    echo "Open https://$at/ from an allowed address (${from_where//[^0-9a-fA-F.:\/, ]/})."
+    fp="$(journalctl -u "$UNIT_NAME" -n 50 -o cat --no-pager 2>/dev/null | sed -n 's/^certificate SHA-256 fingerprint: //p' | tail -n 1 || true)"
+    if grep -q '^https  *self-signed' <<<"$status"; then
+      echo "The browser warns about the certificate on the first visit, because this server made it itself. Compare it first:"
+      echo "  SHA-256 fingerprint: ${fp:-run  sudo journalctl -u $UNIT_NAME | grep fingerprint}"
+    fi
+    # firewalls are only pointed out, never changed
+    if have ufw && [[ "$(ufw status 2>/dev/null)" == "Status: active"* ]]; then
+      echo "This machine's firewall (ufw) is on. If the page does not load:  sudo ufw allow from NETWORK to any port ${at##*:} proto tcp"
+    elif have firewall-cmd && firewall-cmd --state >/dev/null 2>&1; then
+      echo "This machine's firewall (firewalld) is on. If the page does not load:  sudo firewall-cmd --permanent --add-port=${at##*:}/tcp && sudo firewall-cmd --reload"
+    fi
+  else
+    scheme=http; grep -q '^https  *off' <<<"$status" || scheme=https
+    echo "Open $scheme://$at/ on this machine (or through an SSH tunnel: ssh -L ${at##*:}:$at HOST)."
+    echo "To reach it from other machines, over HTTPS and only from the addresses you name:"
+    echo "  sudo $here/$PROG --listen IP --allow NETWORK"
+  fi
+  echo 'Next, in the browser: "SSH keys" (add the BIG-IP, make the key, put it there, test the login), then "Configuration".'
+  echo "Back up $data to keep the accounts. Upgrade: run this script again. Remove: $PROG --uninstall."
+} >&2

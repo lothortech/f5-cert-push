@@ -31,7 +31,7 @@ func newKey(t *testing.T) (string, *sshkey.Key) {
 }
 
 func fpOf(t *testing.T, s *sshtest.Server) string {
-	key, err := sshkey.ScanHostKey(context.Background(), s.Host, s.Port, 5*time.Second)
+	key, err := sshkey.ScanHostKey(context.Background(), s.Host, s.Port, "", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}

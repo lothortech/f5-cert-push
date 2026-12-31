@@ -1,5 +1,8 @@
 # Lab: learn f5-cert-push on a lab BIG-IP
 
+> **Using the web interface?** Its own guide does the same exercises in the browser: [LAB-WEB.md](LAB-WEB.md). This one
+> is for the command line.
+
 A hands-on lab, from nothing to a renewed certificate on an HA pair. You build a small, disposable lab on a
 **lab** BIG-IP with one script, then set up and use the tool exactly as you would the first time in production:
 install it, create its SSH key, save the certificate files you were sent, discover the BIG-IP, write the
@@ -62,15 +65,15 @@ and if that is an internal one, answer `n` and run it again with `--vs-ips A,B,C
 
 | Script | What it does | Download |
 |---|---|---|
-| `build-lab.sh` | Builds the lab on a BIG-IP or HA pair, and sets up the tool's SSH key (section 1) | [from this copy](../lab/build-lab.sh) · [from GitHub](https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.7.0/lab/build-lab.sh) |
-| `remove-lab.sh` | Removes every lab item from both units and this machine, at any point: `--cleanup` (section 16) | [from this copy](../lab/remove-lab.sh) · [from GitHub](https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.7.0/lab/remove-lab.sh) |
+| `build-lab.sh` | Builds the lab on a BIG-IP or HA pair, and sets up the tool's SSH key (section 1) | [from this copy](../lab/build-lab.sh) · [from GitHub](https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.8.0/lab/build-lab.sh) |
+| `remove-lab.sh` | Removes every lab item from both units and this machine, at any point: `--cleanup` (section 16) | [from this copy](../lab/remove-lab.sh) · [from GitHub](https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.8.0/lab/remove-lab.sh) |
 
 They are also in the release (`lab/`), which section 0 downloads anyway, and both have `--help`. To fetch
 only the scripts onto a Linux machine:
 
 ```bash
-curl -fsSLO https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.7.0/lab/build-lab.sh
-curl -fsSLO https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.7.0/lab/remove-lab.sh
+curl -fsSLO https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.8.0/lab/build-lab.sh
+curl -fsSLO https://raw.githubusercontent.com/lothortech/f5-cert-push/v2.8.0/lab/remove-lab.sh
 chmod +x build-lab.sh remove-lab.sh
 ```
 
@@ -85,39 +88,39 @@ starting certificates and removes only what was added since.
 
 Everything is in the GitHub repository [lothortech/f5-cert-push](https://github.com/lothortech/f5-cert-push):
 the tool, the lab scripts, the documentation (Markdown, and HTML in `html/`), the examples and the tests. Download
-the **v2.7.0** release onto the Linux machine you will run the lab from, in one of these ways. Each gives the same
+the **v2.8.0** release onto the Linux machine you will run the lab from, in one of these ways. Each gives the same
 files in `~/f5-cert-push`. **Run on: the Linux machine**, as your normal user (not root).
 
 **With curl** (or `wget -qO-` in place of `curl -fsSL`):
 
 ```bash
 mkdir -p ~/f5-cert-push && cd ~/f5-cert-push
-curl -fsSL https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.7.0.tar.gz | tar xz --strip-components=1
+curl -fsSL https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.8.0.tar.gz | tar xz --strip-components=1
 ```
 
 **With git:**
 
 ```bash
-git clone --depth 1 --branch v2.7.0 https://github.com/lothortech/f5-cert-push.git ~/f5-cert-push
+git clone --depth 1 --branch v2.8.0 https://github.com/lothortech/f5-cert-push.git ~/f5-cert-push
 cd ~/f5-cert-push
 ```
 
 (git notes that it is on a "detached HEAD": expected, as this is a release tag rather than a branch.)
 
 **Without internet access on the Linux machine:** on a PC, download
-[f5-cert-push-2.7.0.tar.gz](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.7.0.tar.gz)
-or [f5-cert-push-2.7.0.zip](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.7.0.zip), copy it across (`scp`, a share), then:
+[f5-cert-push-2.8.0.tar.gz](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.8.0.tar.gz)
+or [f5-cert-push-2.8.0.zip](https://github.com/lothortech/f5-cert-push/archive/refs/tags/v2.8.0.zip), copy it across (`scp`, a share), then:
 
 ```bash
 mkdir -p ~/f5-cert-push && cd ~/f5-cert-push
-tar xzf /path/to/f5-cert-push-2.7.0.tar.gz --strip-components=1
+tar xzf /path/to/f5-cert-push-2.8.0.tar.gz --strip-components=1
 ```
 
-From the ZIP instead (it unpacks into `f5-cert-push-2.7.0/` and loses the execute bits):
+From the ZIP instead (it unpacks into `f5-cert-push-2.8.0/` and loses the execute bits):
 
 ```bash
-cd ~ && unzip -q /path/to/f5-cert-push-2.7.0.zip
-mkdir -p ~/f5-cert-push && cp -a ~/f5-cert-push-2.7.0/. ~/f5-cert-push/ && rm -rf ~/f5-cert-push-2.7.0
+cd ~ && unzip -q /path/to/f5-cert-push-2.8.0.zip
+mkdir -p ~/f5-cert-push && cp -a ~/f5-cert-push-2.8.0/. ~/f5-cert-push/ && rm -rf ~/f5-cert-push-2.8.0
 cd ~/f5-cert-push && find . -name '*.sh' -exec chmod +x {} +
 ```
 
@@ -298,13 +301,15 @@ units in each deployment, `verify` lines from the virtual servers, and every dep
 review it. It never overwrites a file: run the command again and see it refuse.
 
 Now make two changes to `draft.conf`: point the four lab certificates at the files you saved in section 4 (the
-draft has placeholder paths `/path/to/certs/...`), and set `enabled = yes` on **only** the lab deployments
+draft points them at `certs/incoming/NAME/` beside it), and set `enabled = yes` on **only** the lab deployments
 (anything else on your BIG-IP stays `enabled = no`, so the tool never touches it). You can do it by hand in an
-editor (`nano draft.conf`), or with these commands. The first `sed` replaces the four placeholder paths, the
+editor (`nano draft.conf`), or with these commands. The first `sed` replaces the four paths (the wildcard
+profile has two certificates: `lab-wild-clientssl` is its ECDSA one, `lab-wild-clientssl-2` its RSA one), the
 second turns on the `[deploy:lab-...]` sections, and the last line makes the draft your configuration:
 
 ```bash
-sed -i -e "s#/path/to/certs/lab-app1/#$HOME/certs/app1/#" -e "s#/path/to/certs/lab-app2/#$HOME/certs/app2/#" -e "s#/path/to/certs/lab-wild/#$HOME/certs/wildcard/#" -e "s#/path/to/certs/lab-wild-ec/#$HOME/certs/wildcard-ec/#" draft.conf
+I=$HOME/f5-cert-push/certs/incoming
+sed -i -e "s#$I/lab-app1-clientssl/#$HOME/certs/app1/#" -e "s#$I/lab-app2-clientssl/#$HOME/certs/app2/#" -e "s#$I/lab-wild-clientssl/#$HOME/certs/wildcard-ec/#" -e "s#$I/lab-wild-clientssl-2/#$HOME/certs/wildcard/#" draft.conf
 sed -i '/^\[deploy:lab-/,/^enabled/ s/^enabled = no/enabled = yes/' draft.conf
 mv draft.conf f5-cert-push.conf && chmod 600 f5-cert-push.conf
 ```
@@ -347,8 +352,8 @@ standby too, because you have not deployed the renewals yet.
 does it for real:
 
 ```bash
-./f5-cert-push.sh --deploy lab-app1-bigip-a --dry-run
-./f5-cert-push.sh --deploy lab-app1-bigip-a
+./f5-cert-push.sh --deploy lab-app1-clientssl-bigip-a --dry-run
+./f5-cert-push.sh --deploy lab-app1-clientssl-bigip-a
 ```
 
 The summary shows `UPDATED ... synchronised to <the standby>` for the active unit and `IN_SYNC` for the standby.
@@ -364,7 +369,7 @@ ssh -i ~/.ssh/f5_push_ecdsa root@$B 'tmsh list ltm profile client-ssl lab-app1-c
 ```
 
 The new expiry date is about 13 months away; the standby's profile uses the same new
-`lab-app1-cert-<time>.pem`, which it received by config-sync.
+`lab-app1-clientssl-cert-<time>.pem`, which it received by config-sync.
 
 ## 11. Bad certificates are refused before anything is touched
 
@@ -425,16 +430,16 @@ ssh -i ~/.ssh/f5_push_ecdsa root@$A "for c in aRSA aECDSA; do echo | openssl s_c
 Every deployment first saved a backup of what it replaced. List them:
 
 ```bash
-./f5-cert-push.sh --deploy lab-app2-bigip-a --list-backups
+./f5-cert-push.sh --deploy lab-app2-clientssl-bigip-a --list-backups
 ```
 
 Each backup set is named by a timestamp such as `20261028-205712` (date and time, UTC). Put the newest one shown
 for bigip-a in place of `TIMESTAMP` below. The three commands roll back, check, and deploy again:
 
 ```bash
-./f5-cert-push.sh --deploy lab-app2-bigip-a --f5 bigip-a --rollback --set TIMESTAMP
-./f5-cert-push.sh --check --deploy lab-app2-bigip-a; echo "exit $?"
-./f5-cert-push.sh --deploy lab-app2-bigip-a
+./f5-cert-push.sh --deploy lab-app2-clientssl-bigip-a --f5 bigip-a --rollback --set TIMESTAMP
+./f5-cert-push.sh --check --deploy lab-app2-clientssl-bigip-a; echo "exit $?"
+./f5-cert-push.sh --deploy lab-app2-clientssl-bigip-a
 ```
 
 `RESTORED ... synchronised` (the standby follows), then `--check` says OUT OF DATE (exit 4), and the last
@@ -447,7 +452,7 @@ longer In Sync, then try to deploy:
 
 ```bash
 ssh -i ~/.ssh/f5_push_ecdsa root@$A 'tmsh modify ltm profile client-ssl lab-app1-clientssl description "unsynced change"'
-./f5-cert-push.sh --deploy lab-app1-bigip-a --force; echo "exit $?"
+./f5-cert-push.sh --deploy lab-app1-clientssl-bigip-a --force; echo "exit $?"
 ```
 
 Refused, exit 1, nothing changed and no backup made: the device group is `Changes Pending`, and a sync would
@@ -455,7 +460,7 @@ copy that change too. Resolve it (here: sync it), then the same command works:
 
 ```bash
 ssh -i ~/.ssh/f5_push_ecdsa root@$A 'tmsh run cm config-sync to-group Sync-Failover'
-./f5-cert-push.sh --deploy lab-app1-bigip-a --force
+./f5-cert-push.sh --deploy lab-app1-clientssl-bigip-a --force
 ```
 
 (Your device group may have another name: `--discover` shows it.)
@@ -467,7 +472,7 @@ runs, unchanged (`--force` redeploys a certificate that is already current). The
 
 ```bash
 ssh -i ~/.ssh/f5_push_ecdsa root@$A 'tmsh run sys failover standby'
-./f5-cert-push.sh --deploy lab-wild-bigip-a --force
+./f5-cert-push.sh --deploy lab-wild-clientssl-bigip-a --force
 ssh -i ~/.ssh/f5_push_ecdsa root@$B 'tmsh run sys failover standby'
 ```
 

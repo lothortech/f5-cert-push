@@ -88,6 +88,9 @@ restore, stale pages, unwritable folder); `e2e.sh` also saves a change and refus
 
 The installer is tested by `gui/tests/install-test.sh` (39 checks in `--stage` mode: the checksum is verified and a wrong, missing or look-alike line installs nothing, the unit's write list and hardening, upgrade keeps `.prev` and the data, a re-run without options, uninstall) and was run for real on a lab host: install, a root-run failure read through the ACL and raised as an alert, a failed upgrade rolled back, uninstall with `--purge`. `run_record_mode` has its own case in `tests/regress.sh`.
 
+`gui/tests/e2e-lab-guide.sh GUI_BINARY SIMSSH` does every exercise of [LAB-WEB.md](LAB-WEB.md) through the web interface
+against an emulated pair, from adding the two units to removing the lab. It needs no root and no BIG-IP.
+
 `gui/tests/e2e-install.sh` is a new server from start to finish, as root on a machine with systemd: it runs the installer with
 no configuration, does everything else through the pages of the real, hardened service (add the BIG-IPs, key, `authorize-key`,
 pinning, login test, configuration, upload, dry run, deploy, check, draft, rollback), runs a real cron job and the certbot hook,
@@ -221,6 +224,20 @@ own connections) and pins nothing outside its temporary directory.
 | **s26** rename a server-ssl profile (2.4.0) | The same for a server-ssl profile (context `serverside` kept); a deployment then uses the new name and leaves the old profile alone |
 | **s27** discovery of server-ssl (2.4.0) | `--discover` lists a server-ssl profile that has a certificate, counts those without; the draft puts it in the same deployment as the client-ssl profile on the same certificate, leaves out the one without a certificate, says to rename the draft, and is a valid configuration |
 | **s28** `--json` and run records (2.5.0) | needs `python3` to read the JSON. `--discover --json`, `--check --json` (current: exit 0, `UPTODATE`; outdated: exit 4, `OUTDATED`), `--deploy --json` (the result names the backup set), `--list-backups --json` (that set is listed on the BIG-IP and locally), an unknown deployment (exit 2, still one valid document); stdout is only the JSON, the text is on stderr; read-only actions leave no run record, each `--check` leaves one (mode 0600, with trigger, mode and result), and `F5_CERT_PUSH_TRIGGER` sets the trigger |
+
+## Results for 2.8.0
+
+| Suite | Where | Result |
+|---|---|---|
+| `f5.sh` (BIG-IP suite), every scenario s1-s28 and p1-p10 | webserver-101, as root, against the lab pair (f5a active, f5b standby, BIG-IP 17.1.3.4 VE) | 508 passed, 0 failed, 0 skipped; both units In Sync afterwards, with no test objects left |
+| `gui/tests/e2e-live-lab.sh` | the same | 58 passed. Its first runs found two faults that the emulator had not shown (the host key type, and the other unit's address missing from the reminder); both are fixed, and the emulator now lists addresses as a BIG-IP does |
+| `gui/tests/e2e-live.sh`, `gui/tests/e2e-live-ssh.sh` | the same | 20 passed; all passed |
+| `offline.sh`, `regress.sh`, `sort.sh` | webserver-101 | 267 passed; 86 passed, 1 skipped; 73 passed |
+| `install.sh` | webserver-101, as root | 154 passed |
+| `sim.sh single`; `sim.sh pair`, in three parts | webserver-101 | 361 passed; all passed |
+| `gui/tests/install-test.sh`; `gui/tests/e2e-install.sh` as root; `gui/tests/e2e-lab-guide.sh` | webserver-101 | 70 passed; 93 passed; 67 passed |
+| `go vet`, `go test -race` | webserver-101 | all packages pass |
+| `tools/check-docs.py` | Windows, Python 3 | OK |
 
 ## Results for the unreleased `--json` / run-record change (M1)
 

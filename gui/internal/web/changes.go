@@ -77,6 +77,7 @@ func (s *Server) failStart(w http.ResponseWriter, r *http.Request, ss *session, 
 func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request, ss *session) {
 	d := struct {
 		Deploys []Deploy
+		Half    map[string][]string // the units of an HA pair a deployment leaves out
 		Err     string
 	}{}
 	env, err := s.loadList(r.Context())
@@ -87,6 +88,10 @@ func (s *Server) getDeploy(w http.ResponseWriter, r *http.Request, ss *session) 
 			if x.Enabled {
 				d.Deploys = append(d.Deploys, x)
 			}
+		}
+		if f5s, _, err := s.f5s(); err == nil {
+			pairs, _ := haPairs(f5s, s.loadHA())
+			d.Half = halfPairs(d.Deploys, pairs)
 		}
 	}
 	s.render(w, "deploy", http.StatusOK, s.pageFor(ss, "Deploy", d))

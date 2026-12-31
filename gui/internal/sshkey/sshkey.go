@@ -13,9 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -170,8 +172,48 @@ func HostAddr(host string, port int) string {
 	return knownhosts.Normalize(net.JoinHostPort(host, strconv.Itoa(port)))
 }
 
-// ScanHostKey connects, reads the key the server presents, and disconnects without trying to log in.
-func ScanHostKey(ctx context.Context, host string, port int, timeout time.Duration) (ssh.PublicKey, error) {
+// keyAlgos are the host key algorithms of one key type.
+func keyAlgos(typ string) []string {
+	if typ == ssh.KeyAlgoRSA {
+		return []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
+	}
+	return []string{typ}
+}
+
+// pinnedFirst is the order in which to ask a host for its key: a type that the known_hosts file already holds
+// for it first, as OpenSSH does. A BIG-IP has an RSA, an ECDSA and an ED25519 key; asking for another one than
+// the pinned one would look like a changed key. nil (nothing is pinned) means the library's own order.
+func pinnedFirst(file, host string, port int) []string {
+	cb, err := knownhosts.New(file)
+	if err != nil {
+		return nil
+	}
+	any, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	if err != nil {
+		return nil
+	}
+	var ke *knownhosts.KeyError // a key nobody has: the answer lists what is pinned
+	if !errors.As(cb(net.JoinHostPort(host, strconv.Itoa(port)), &net.TCPAddr{IP: net.IPv4zero, Port: port}, any), &ke) || len(ke.Want) == 0 {
+		return nil
+	}
+	var algos []string
+	add := func(l []string) {
+		for _, a := range l {
+			if !slices.Contains(algos, a) {
+				algos = append(algos, a)
+			}
+		}
+	}
+	for _, k := range ke.Want {
+		add(keyAlgos(k.Key.Type()))
+	}
+	add(ssh.SupportedAlgorithms().HostKeys) // the others, so that a changed key is still seen, and reported
+	return algos
+}
+
+// ScanHostKey connects, reads the key the server presents, and disconnects without trying to log in. It asks
+// for the key type pinned in the known_hosts file first.
+func ScanHostKey(ctx context.Context, host string, port int, knownHosts string, timeout time.Duration) (ssh.PublicKey, error) {
 	if port == 0 {
 		port = 22
 	}
@@ -183,7 +225,7 @@ func ScanHostKey(ctx context.Context, host string, port int, timeout time.Durati
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(timeout))
 	var got ssh.PublicKey
-	cfg := &ssh.ClientConfig{User: "f5-cert-push", Timeout: timeout,
+	cfg := &ssh.ClientConfig{User: "f5-cert-push", Timeout: timeout, HostKeyAlgorithms: pinnedFirst(knownHosts, host, port),
 		HostKeyCallback: func(_ string, _ net.Addr, k ssh.PublicKey) error { got = k; return errCaptured }}
 	_, _, _, err = ssh.NewClientConn(conn, net.JoinHostPort(host, strconv.Itoa(port)), cfg)
 	if got == nil {
@@ -368,13 +410,9 @@ type Target struct {
 func (t *Target) hostKeys() (ssh.HostKeyCallback, []string, error) {
 	if t.HostKey == nil {
 		cb, err := knownhosts.New(t.KnownHosts)
-		return cb, nil, err
+		return cb, pinnedFirst(t.KnownHosts, t.Host, t.Port), err
 	}
-	algos := []string{t.HostKey.Type()}
-	if algos[0] == ssh.KeyAlgoRSA {
-		algos = []string{ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256, ssh.KeyAlgoRSA}
-	}
-	return ssh.FixedHostKey(t.HostKey), algos, nil
+	return ssh.FixedHostKey(t.HostKey), keyAlgos(t.HostKey.Type()), nil
 }
 
 func (t *Target) fill() {
@@ -446,7 +484,59 @@ type Report struct {
 	Version    string
 	ClientAddr string // the address the BIG-IP sees this server as
 	SSHAllow   string
+	Device     string   // the unit's own device name
+	Peers      []Peer   // the other units of its sync-failover groups (an HA pair has one)
 	Notes      []string // each a thing to fix, with the hint
+}
+
+// Peer is another unit of the same sync-failover device group.
+type Peer struct {
+	Name string `json:"name"`
+	Addr string `json:"addr,omitempty"` // its management address
+}
+
+// haProbe prints each device ("dev=NAME|MANAGEMENT-IP|SELF") and the members of each sync-failover group
+// ("dg=NAME,NAME"). The first management-ip counts: the word comes again in unicast-address. It only lists.
+const haProbe = `; tmsh -q list cm device one-line 2>/dev/null | awk '{ip = ""; s = 0; for (i = 4; i < NF; i++) { if ($i == "management-ip" && ip == "") ip = $(i+1); if ($i == "self-device" && $(i+1) == "true") s = 1 } print "dev=" $3 "|" ip "|" s}'` +
+	`; for g in $(tmsh -q list cm device-group one-line 2>/dev/null | awk '$1 == "cm" && $2 == "device-group" {print $3}'); do tmsh -q list cm device-group "$g" devices type 2>/dev/null | awk '$1 == "type" {t = $2} /^    devices \{/ {d = 1; next} d && /^    \}/ {d = 0; next} d && /^        [^ }]/ {m = m (m == "" ? "" : ",") $1} END {if (t == "sync-failover") print "dg=" m}'; done`
+
+var deviceRx = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$`)
+
+// readHA fills Device and Peers from the haProbe lines.
+func (r *Report) readHA(lines []string) {
+	name := func(s string) string { return strings.TrimPrefix(s, "/Common/") }
+	addr := map[string]string{}
+	for _, l := range lines {
+		if v, ok := strings.CutPrefix(l, "dev="); ok {
+			f := strings.Split(v, "|")
+			if len(f) != 3 || !deviceRx.MatchString(name(f[0])) {
+				continue
+			}
+			if a, err := netip.ParseAddr(f[1]); err == nil {
+				addr[name(f[0])] = a.String()
+			}
+			if f[2] == "1" {
+				r.Device = name(f[0])
+			}
+		}
+	}
+	seen := map[string]bool{r.Device: true}
+	for _, l := range lines {
+		v, ok := strings.CutPrefix(l, "dg=")
+		if !ok || r.Device == "" {
+			continue
+		}
+		mem := strings.Split(v, ",")
+		if !slices.ContainsFunc(mem, func(m string) bool { return name(m) == r.Device }) {
+			continue
+		}
+		for _, m := range mem {
+			if m = name(m); !seen[m] && deviceRx.MatchString(m) {
+				seen[m] = true
+				r.Peers = append(r.Peers, Peer{Name: m, Addr: addr[m]})
+			}
+		}
+	}
 }
 
 // TestLogin logs in with the key the way the tool does (this key only, host key checked) and looks at the
@@ -492,12 +582,14 @@ func TestLogin(ctx context.Context, t Target, keyPath string) *Report {
 	}
 	defer c.Close()
 	r.HostKey, r.Login = "pinned", true
-	out, _, _ := run(c, `echo "ok"; echo "client=${SSH_CLIENT%% *}"; echo "version=$(tmsh -q show sys version 2>/dev/null | awk '/^ *Version/ {print $2; exit}')"; echo "allow=$(tmsh -q list sys sshd allow 2>/dev/null | tr -s ' \n' ' ')"`)
+	out, _, _ := run(c, `echo "ok"; echo "client=${SSH_CLIENT%% *}"; echo "version=$(tmsh -q show sys version 2>/dev/null | awk '/^ *Version/ {print $2; exit}')"; echo "allow=$(tmsh -q list sys sshd allow 2>/dev/null | tr -s ' \n' ' ')"`+haProbe)
 	if !strings.HasPrefix(out, "ok\n") {
 		r.Notes = append(r.Notes, "Logged in, but root's shell did not behave like bash. Appliance Mode, or a tmsh login shell, stops the tool: set root's shell to bash (tmsh modify auth user root shell bash).")
 		return r
 	}
-	for _, l := range strings.Split(out, "\n") {
+	lines := strings.Split(out, "\n")
+	r.readHA(lines)
+	for _, l := range lines {
 		switch {
 		case strings.HasPrefix(l, "client="):
 			r.ClientAddr = strings.TrimPrefix(l, "client=")

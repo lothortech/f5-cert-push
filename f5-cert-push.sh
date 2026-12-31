@@ -36,7 +36,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.7.0"
+readonly VERSION="2.8.0"
 readonly PROG="f5-cert-push"
 # How to call this script again, for the commands it prints (rollback, validate): its
 # absolute path, shell-quoted, so the printed command can be copied and pasted as is.
@@ -588,7 +588,7 @@ validate_config() {
       [[ -n "$line" ]] || continue
       is_sprofile "$line" || cfg_err_sec "$s" "invalid server_profile '${line}' (use NAME or /Partition/NAME; a server-ssl profile has no entries)"
       # one profile cannot be both kinds
-      if printf '%s\n' "${CFG[$s|profile]-}" | grep -qxF -- "$line"; then
+      if grep -qxF -- "$line" <<<"${CFG[$s|profile]-}"; then
         cfg_err_sec "$s" "'${line}' is listed as both profile (client-ssl) and server_profile (server-ssl)"
       fi
     done <<<"${CFG[$s|server_profile]-}"

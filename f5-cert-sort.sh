@@ -47,7 +47,7 @@ set -f
 export LC_ALL=C
 umask 077
 
-readonly VERSION="2.7.0"
+readonly VERSION="2.8.0"
 readonly PROG="f5-cert-sort"
 
 if (( BASH_VERSINFO[0] < 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] < 2) )); then
@@ -231,7 +231,7 @@ read_pkcs12() {   # read_pkcs12 FILE
   fi
   info "${f}: PKCS#12; openssl asks for its password (the import password):"
   if ! openssl pkcs12 -in "$f" -nodes -out "$out" 2>"$WORK/p12.err"; then
-    if grep -qi 'unsupported\|legacy' "$WORK/p12.err" && openssl pkcs12 -help 2>&1 | grep -q -- '-legacy'; then
+    if grep -qi 'unsupported\|legacy' "$WORK/p12.err" && [[ "$(openssl pkcs12 -help 2>&1)" == *-legacy* ]]; then
       legacy=yes
       info "retrying with -legacy (an older .pfx); openssl asks for the password again:"
       openssl pkcs12 -legacy -in "$f" -nodes -out "$out" 2>"$WORK/p12.err" || legacy=failed
@@ -266,7 +266,7 @@ index_all() {
     C_ISS[$i]="$(openssl x509 -in "$f" -noout -issuer -nameopt RFC2253 | sed 's/^issuer= *//')"
     C_ENDS[$i]="$(openssl x509 -in "$f" -noout -enddate | cut -d= -f2)"
     C_END[$i]="$(date -d "${C_ENDS[$i]}" +%s 2>/dev/null || echo 0)"
-    if openssl x509 -in "$f" -noout -text 2>/dev/null | grep -A1 'X509v3 Basic Constraints' | grep -q 'CA:TRUE'; then C_CA[$i]=1; else C_CA[$i]=0; fi
+    if [[ "$(openssl x509 -in "$f" -noout -text 2>/dev/null | grep -A1 'X509v3 Basic Constraints')" == *CA:TRUE* ]]; then C_CA[$i]=1; else C_CA[$i]=0; fi
     C_PUB[$i]="$(pub_of_cert "$f")"
   done
   for (( i = 1; i <= NK; i++ )); do K_PUB[$i]="$(pub_of_key "$WORK/k/$i.pem")"; done

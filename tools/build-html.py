@@ -34,6 +34,7 @@ PAGES = [
     ("REVIEW.md", "REVIEW.html", "Review brief"),
     ("CHANGELOG.md", "CHANGELOG.html", "Changelog"),
     ("docs/LAB.md", "LAB.html", "Lab: hands-on walkthrough"),
+    ("docs/LAB-WEB.md", "LAB-WEB.html", "Lab: the web interface"),
 ]
 BY_SRC = {src: out for src, out, _ in PAGES}
 
@@ -113,6 +114,27 @@ def fix_links(text, src):
     return "".join(parts)
 
 
+GUIDE = os.path.join(ROOT, "gui", "internal", "web", "templates", "lab-guide.html")
+BLOB = "https://github.com/lothortech/f5-cert-push/blob/main/"
+
+
+def guide_template():
+    """docs/LAB-WEB.md as a page of the web interface (Lab > Lab guide), so there is one text to maintain."""
+    with open(os.path.join(ROOT, "docs", "LAB-WEB.md"), encoding="utf-8") as f:
+        text = f.read()
+    md = markdown.Markdown(extensions=["tables", "fenced_code", "toc", "sane_lists"],
+                           extension_configs={"toc": {"slugify": slugify}})
+    body = md.convert(text)
+    body = re.sub(r'href="(?!https?:|#)([^"]+)"', lambda m: 'href="%s%s"' % (
+        BLOB, os.path.normpath(os.path.join("docs", m.group(1))).replace("\\", "/")), body)
+    body = body.replace("<table>", '<div class="tbl"><table>').replace("</table>", "</table></div>")
+    body = body.replace("<blockquote>", '<div class="msg warn">').replace("</blockquote>", "</div>")
+    if "{{" in body or "style=" in body or "<script" in body:
+        sys.exit("docs/LAB-WEB.md has something the web interface cannot show ({{, a style or a script)")
+    return ('{{/* made from docs/LAB-WEB.md by tools/build-html.py: edit that file */}}\n{{define "content"}}\n'
+            '<div class="guide">\n%s\n<p><a href="/lab">Back to the lab page</a></p>\n</div>\n{{end}}\n') % body
+
+
 def build():
     os.makedirs(OUT, exist_ok=True)
     nav_items = [(out, title) for _, out, title in PAGES]
@@ -154,4 +176,7 @@ if __name__ == "__main__":
     # --out DIR: write the pages somewhere else (tools/check-docs.py compares them with html/)
     if len(sys.argv) == 3 and sys.argv[1] == "--out":
         OUT = os.path.abspath(sys.argv[2])
+    else:
+        with open(GUIDE, "w", encoding="utf-8", newline="\n") as f:
+            f.write(guide_template())
     build()

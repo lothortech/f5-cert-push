@@ -10,6 +10,7 @@
    {{if .SSHAllow}}<tr><td>SSH allow list</td><td><code>{{.SSHAllow}}</code></td></tr>{{end}}
   </tbody></table></div>
   {{if .Notes}}<h2>To fix</h2><ul class="msgs warn">{{range .Notes}}<li>{{.}}</li>{{end}}</ul>{{end}}
+  {{range $.Data.Missing}}<p class="msg warn">{{template "missing" .}}</p>{{end}}
   {{if .Login}}<form method="post" action="/discover"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="bigip" value="{{$.Data.F5.Name}}"><button type="submit">Next: read the BIG-IP with Discover (changes nothing)</button></form>{{end}}
 {{end}}
 <p><a href="/ssh">Back</a></p>

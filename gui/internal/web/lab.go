@@ -186,6 +186,11 @@ func (s *Server) getLab(w http.ResponseWriter, r *http.Request, ss *session) {
 	s.render(w, "lab", http.StatusOK, s.pageFor(ss, "Lab", v))
 }
 
+// getLabGuide is docs/LAB-WEB.md, turned into a template by tools/build-html.py.
+func (s *Server) getLabGuide(w http.ResponseWriter, r *http.Request, ss *session) {
+	s.render(w, "lab-guide", http.StatusOK, s.pageFor(ss, "Lab guide", nil))
+}
+
 func readSmall(p string, max int64) (string, error) {
 	f, err := os.Open(p)
 	if err != nil {

@@ -68,10 +68,6 @@ connect_timeout = 10
 host = $HOST
 user = root
 ssh_key = $KEY
-[f5:b]
-host = $PEER
-user = root
-ssh_key = $KEY
 CONF
 chmod 600 "$T/tool.conf"
 mkdir -p "$DATA" && chmod 700 "$DATA"
@@ -91,6 +87,16 @@ code_of() { tr -d '\r' | awk 'NR == 1 {print $2}'; }
 unhtml() { sed 's/&#43;/+/g; s/&#39;/'"'"'/g; s/&quot;/"/g; s/&lt;/</g; s/&gt;/>/g; s/&amp;/\&/g'; }
 
 has "$(curl -s -b "$JAR" "$U/")" 'href="/lab"' "the Lab link shows once the lab pages are on"
+echo "== the pair is recognised" >&2
+t="$(curl -s -b "$JAR" -d "csrf=$CSRF&f5=a" "$U/ssh/test")"
+has "$t" 'The key login works' "the login test of the first unit"
+has "$t" "($PEER), is not in the configuration" "it names the other unit of the pair, by its management address"
+has "$(curl -s -b "$JAR" "$U/ssh")" 'is one unit of an HA pair' "and so does the SSH keys page"
+printf '[f5:b]\nhost = %s\nuser = root\nssh_key = %s\n' "$PEER" "$KEY" >> "$T/tool.conf"
+t="$(curl -s -b "$JAR" -d "csrf=$CSRF&f5=b" "$U/ssh/test")"
+has "$t" 'The key login works' "the login test of the second unit"
+grep -q 'is one unit of an HA pair' <<<"$t$(curl -s -b "$JAR" "$U/ssh")" && bad "the reminder is still there" || ok "the reminder is gone with both units listed"
+
 page="$(curl -s -b "$JAR" "$U/lab")"
 has "$page" 'action="/lab/build"' "the lab page offers a build"
 
@@ -120,6 +126,13 @@ curl -s -b "$JAR" -o "$T/r.zip" "$U/lab/received.zip"
 python3 -c 'import sys, zipfile; n = zipfile.ZipFile(sys.argv[1]).namelist(); sys.exit(0 if "received/app2/app2.lab.test.pfx" in n and len(n) >= 20 else 1)' "$T/r.zip" \
   && ok "all received files download as one zip" || bad "zip"
 
+echo "== a draft of every BIG-IP" >&2
+post -d "csrf=$CSRF&bigip=" "$U/config/draft" | loc_of >"$T/loc"
+d="$(wait_job "$(cat "$T/loc")" | grep -o '/config/raw?draft=[^"]*' | head -1)"
+draft="$(curl -s -b "$JAR" "$U$d" | unhtml)"
+[[ "$(grep -c '^\[deploy:lab-' <<<"$draft")" == 4 ]] && ok "the draft has the lab's four deployments" || bad "draft" "$(grep '^\[' <<<"$draft" | paste -sd' ')"
+[[ "$(awk '/^\[/ {on = /^\[deploy:lab-/} on && /^f5 *= a, b$/' <<<"$draft" | grep -c .)" == 4 ]] && ok "each names both units" || bad "units in the draft" "$(grep '^f5 ' <<<"$draft" | paste -sd';')"
+
 echo "== a trainee's deployment" >&2
 R="$DATA/lab/received"
 cat >> "$T/tool.conf" <<CONF
@@ -133,6 +146,7 @@ f5 = a
 cert = app1
 profile = lab-app1-clientssl
 CONF
+has "$(curl -s -b "$JAR" "$U/deploy")" 'Only one unit of an HA pair' "the Deploy page says that the deployment names one unit only"
 "$TOOL" --config "$T/tool.conf" --deploy app1 >"$T/deploy.out" 2>&1 && ok "the tool deploys the renewed app1 certificate" || bad "deploy" "$(tail -5 "$T/deploy.out")"
 c="$(certof "$HOST" lab-app1-clientssl)"
 [[ "$c" == lab-app1-* && "$c" != lab-app1.crt ]] && ok "lab-app1-clientssl uses the renewed certificate ($c)" || bad "after the deploy the profile uses $c"

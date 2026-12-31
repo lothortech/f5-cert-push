@@ -180,7 +180,7 @@ func TestLoginTest(t *testing.T) {
 	if !strings.Contains(b, "host key is not pinned") || strings.Contains(b, "login works") {
 		t.Errorf("before pinning: %s", b)
 	}
-	key, _ := sshkey.ScanHostKey(ctx, s.Host, s.Port, 5*time.Second)
+	key, _ := sshkey.ScanHostKey(ctx, s.Host, s.Port, "", 5*time.Second)
 	sshkey.Pin(kh, s.Host, s.Port, key)
 	b = body(e.post(t, c, "/ssh/test", url.Values{"csrf": {tok}, "f5": {"lab"}}))
 	if !strings.Contains(b, "does not accept this key") {

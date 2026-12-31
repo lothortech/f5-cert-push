@@ -5,7 +5,9 @@ package sshtest
 
 import (
 	"bytes"
+	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"net"
 	"os"
@@ -19,20 +21,26 @@ import (
 )
 
 type Server struct {
-	Host    string
-	Port    int
-	Home    string
-	HostKey ssh.PublicKey
-	Allow   string // what the stub "tmsh list sys sshd allow" prints
-	ln      net.Listener
-	cfg     *ssh.ServerConfig
-	mu      sync.Mutex
-	Logins  []string // "password", "key"
-	Shell   string   // "bash" (default) or "tmsh": a root shell that is not bash, as in Appliance Mode
+	Host     string
+	Port     int
+	Home     string
+	HostKey  ssh.PublicKey
+	ECDSAKey ssh.PublicKey // StartTwoKeys only
+	Allow    string        // what the stub "tmsh list sys sshd allow" prints
+	ln       net.Listener
+	cfg      *ssh.ServerConfig
+	mu       sync.Mutex
+	Logins   []string // "password", "key"
+	Shell    string   // "bash" (default) or "tmsh": a root shell that is not bash, as in Appliance Mode
 }
 
+// StartTwoKeys is Start with a second host key (ECDSAKey), as a BIG-IP has several.
+func StartTwoKeys(t testing.TB, password string) *Server { t.Helper(); return start(t, password, true) }
+
 // Start runs the server on 127.0.0.1. password "" turns password login off.
-func Start(t testing.TB, password string) *Server {
+func Start(t testing.TB, password string) *Server { t.Helper(); return start(t, password, false) }
+
+func start(t testing.TB, password string, two bool) *Server {
 	t.Helper()
 	_, hk, _ := ed25519.GenerateKey(rand.Reader)
 	signer, err := ssh.NewSignerFromKey(hk)
@@ -47,10 +55,23 @@ func Start(t testing.TB, password string) *Server {
 case "$*" in
   *"show sys version"*) printf 'Sys::Version\nMain Package\n  Product     BIG-IP\n  Version     17.1.3.4\n' ;;
   *"list sys sshd allow"*) printf 'sys sshd {\n    allow %s\n}\n' "$ALLOW" ;;
+  *"list cm"*) [ -f "$HOME/cm" ] && . "$HOME/cm" ;;
 esac
 `), 0o755)
 	s.cfg = &ssh.ServerConfig{}
 	s.cfg.AddHostKey(signer)
+	if two {
+		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ec, err := ssh.NewSignerFromKey(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s.cfg.AddHostKey(ec)
+		s.ECDSAKey = ec.PublicKey()
+	}
 	if password != "" {
 		s.cfg.PasswordCallback = func(c ssh.ConnMetadata, p []byte) (*ssh.Permissions, error) {
 			if c.User() == "root" && string(p) == password {

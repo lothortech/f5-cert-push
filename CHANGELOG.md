@@ -1,5 +1,32 @@
 # Changelog
 
+## 2.8.0 (2026-12-31)
+
+The installer of the web interface can open it to other machines, and checks the server before it changes anything. The
+interface helps with HA pairs, and has a lab guide.
+
+- `f5-cert-push-gui-install.sh --listen IP --allow NETWORK [--port N]`: HTTPS on an address of this server for the
+  sources you name, with no SSH tunnel. It works for a first install and on an installed interface, and prints the
+  address to open and the certificate's fingerprint. If the service does not start with them, the old settings return.
+- The installer first checks for root, a running systemd, the SSH client, OpenSSL, the other programs it uses and a
+  free port. It lists **everything** that is missing at once, with the command that installs it, and changes nothing.
+  `--check` runs only this check.
+- **HA pairs**: the SSH keys page has an **Add a BIG-IP** button at the top. After a login test the interface knows which
+  units belong together, and says when the other unit is not in the configuration, or a deployment names only one.
+- **Fixed: Draft from a BIG-IP** read one unit only, so on a pair its deployments named one unit. It now reads all of them
+  by default and names both.
+- **Fixed: a lab build could stop by itself (exit code 141), and a good reset could be reported as "not complete"**, now and
+  then and mostly on a busy server: a command that had read enough closed the pipe on the one before it, and the scripts
+  took that for a failure. The same in `f5-cert-sort.sh` (retrying an old `.pfx`) and in `f5-cert-push.sh` (noticing a
+  profile listed twice in a deployment); its deploy, check and rollback steps are unchanged.
+- **Fixed: "the host key is different from the pinned one", although nothing had changed.** A BIG-IP has several host keys.
+  When the pinned one was an ED25519 key (as `ssh` pins it), the interface and `authorize-key` asked for another type and
+  took the answer for a changed key. They now ask for the pinned type first. A key that did change is still refused.
+- **Lab guide** in the interface (Lab > Lab guide) and as `docs/LAB-WEB.md`: twelve exercises in the browser.
+- `docs/LAB.md`, the command-line lab: sections 7 to 15 used certificate and deployment names that the draft no longer gives.
+- `f5-cert-push-gui remote enable` without `--port` or `--tls` now keeps the port and certificate in use. It used to go
+  back to port 9446 and a self-signed certificate, so an administrator's own certificate was dropped.
+
 ## 2.7.0 (2026-12-22)
 
 A new look for the web interface, in the style of a cloud console, with a light and a dark theme. What the pages do and

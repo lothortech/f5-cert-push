@@ -87,3 +87,5 @@
   <p class="msg bad">The tool gave no usable answer (exit code {{.ExitCode}}).{{if .Err}} {{.Err}}{{end}}</p>
 {{end}}
 {{end}}
+
+{{define "missing"}}<strong>{{.Unit}}</strong> is one unit of an HA pair, and the other one, <strong>{{.Peer}}</strong>{{if .Addr}} ({{.Addr}}){{end}}, is not in the configuration. The tool needs both: it changes the active unit and checks the standby. <a href="/ssh{{if .Addr}}?add={{.Addr}}{{end}}#add">Add it</a>. If it is there under another address, use its <strong>Test the login</strong> once.{{end}}

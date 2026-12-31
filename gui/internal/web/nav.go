@@ -27,7 +27,7 @@ var navOf = map[string]string{
 	"notifications": "/notifications", "notify-settings": "/notifications", "audit": "/audit",
 	"config": "/config", "config-raw": "/config", "config-review": "/config", "config-saved": "/config", "config-backups": "/config",
 	"ssh": "/ssh", "ssh-key": "/ssh", "ssh-hostkey": "/ssh", "ssh-test": "/ssh",
-	"lab": "/lab", "users": "/users", "settings": "/settings",
+	"lab": "/lab", "lab-guide": "/lab", "users": "/users", "settings": "/settings",
 }
 
 var navOfAction = map[string]string{

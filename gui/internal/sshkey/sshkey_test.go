@@ -4,11 +4,15 @@ package sshkey
 
 import (
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/crypto/ssh"
 
 	"github.com/lothortech/f5-cert-push/gui/internal/sshtest"
 )
@@ -81,7 +85,7 @@ func setupServer(t *testing.T, password string) (*sshtest.Server, Target, *Key) 
 
 func TestHostKeyScanKnownAndPin(t *testing.T) {
 	s, tg, _ := setupServer(t, "pw")
-	key, err := ScanHostKey(context.Background(), tg.Host, tg.Port, 5*time.Second)
+	key, err := ScanHostKey(context.Background(), tg.Host, tg.Port, "", 5*time.Second)
 	if err != nil || string(key.Marshal()) != string(s.HostKey.Marshal()) {
 		t.Fatalf("scan: %v", err)
 	}
@@ -114,7 +118,7 @@ func TestHostKeyScanKnownAndPin(t *testing.T) {
 	if st, _ := Known(tg.KnownHosts, tg.Host, tg.Port, other.HostKey); st != "changed" {
 		t.Errorf("a different key: %s", st)
 	}
-	if _, err := ScanHostKey(context.Background(), "127.0.0.1", 1, time.Second); err == nil {
+	if _, err := ScanHostKey(context.Background(), "127.0.0.1", 1, "", time.Second); err == nil {
 		t.Error("scanned a closed port")
 	}
 }
@@ -122,7 +126,7 @@ func TestHostKeyScanKnownAndPin(t *testing.T) {
 func TestAuthorizeThenLogin(t *testing.T) {
 	s, tg, k := setupServer(t, "s3cret pass")
 	ctx := context.Background()
-	key, _ := ScanHostKey(ctx, tg.Host, tg.Port, 5*time.Second)
+	key, _ := ScanHostKey(ctx, tg.Host, tg.Port, "", 5*time.Second)
 
 	// not pinned: no login is even tried
 	if _, err := Authorize(ctx, tg, Auth{Password: "s3cret pass"}, k.Line); err == nil || !strings.Contains(err.Error(), "not pinned") {
@@ -160,6 +164,22 @@ func TestAuthorizeThenLogin(t *testing.T) {
 	if !r.Login || r.HostKey != "pinned" || r.Version != "17.1.3.4" || r.ClientAddr != "127.0.0.1" || len(r.Notes) != 0 {
 		t.Errorf("login report: %+v", r)
 	}
+	if r.Device != "" || r.Peers != nil {
+		t.Errorf("no HA information was given: %+v", r)
+	}
+	// one unit of a pair: only the sync-failover group counts
+	os.WriteFile(filepath.Join(s.Home, "cm"), []byte(`case "$*" in
+  *"device one-line"*) echo 'cm device a.lab { hostname a.lab management-ip 192.0.2.11 self-device true unicast-address { { effective-ip management-ip effective-port cap ip management-ip } } version 17.1.3 }'
+    echo 'cm device b.lab { hostname b.lab management-ip 192.0.2.12 self-device false unicast-address { { effective-ip management-ip effective-port cap ip management-ip } } version 17.1.3 }'
+    echo 'cm device c.lab { hostname c.lab management-ip 192.0.2.13 self-device false version 17.1.3 }' ;;
+  *"device-group one-line"*) echo 'cm device-group fo { x }'; echo 'cm device-group trust { x }' ;;
+  *"device-group fo "*) printf 'cm device-group fo {\n    devices {\n        a.lab { }\n        b.lab {\n            set-sync-leader\n        }\n    }\n    type sync-failover\n}\n' ;;
+  *"device-group trust "*) printf 'cm device-group trust {\n    devices {\n        a.lab { }\n        c.lab { }\n    }\n    type sync-only\n}\n' ;;
+esac
+`), 0o600)
+	if r := TestLogin(ctx, tg, k.Path); r.Device != "a.lab" || len(r.Peers) != 1 || r.Peers[0] != (Peer{Name: "b.lab", Addr: "192.0.2.12"}) {
+		t.Errorf("the pair: %+v", r)
+	}
 	// the allow list does not name us
 	s.Allow = "{ 10.9.9.9 }"
 	if r := TestLogin(ctx, tg, k.Path); len(r.Notes) != 1 || !strings.Contains(r.Notes[0], "allow list") {
@@ -179,7 +199,7 @@ func TestAuthorizeThenLogin(t *testing.T) {
 func TestAuthorizeWithAnAdminKey(t *testing.T) {
 	s, tg, k := setupServer(t, "")
 	ctx := context.Background()
-	key, _ := ScanHostKey(ctx, tg.Host, tg.Port, 5*time.Second)
+	key, _ := ScanHostKey(ctx, tg.Host, tg.Port, "", 5*time.Second)
 	Pin(tg.KnownHosts, tg.Host, tg.Port, key)
 	if _, err := Authorize(ctx, tg, Auth{Password: "x"}, k.Line); err != ErrNoPasswordLogin {
 		t.Errorf("a server without passwords: %v", err)
@@ -220,7 +240,7 @@ func TestChangedHostKeyStopsEverything(t *testing.T) {
 func TestNotBashAndBadKeyFile(t *testing.T) {
 	s, tg, k := setupServer(t, "pw")
 	ctx := context.Background()
-	key, _ := ScanHostKey(ctx, tg.Host, tg.Port, 5*time.Second)
+	key, _ := ScanHostKey(ctx, tg.Host, tg.Port, "", 5*time.Second)
 	Pin(tg.KnownHosts, tg.Host, tg.Port, key)
 	Authorize(ctx, tg, Auth{Password: "pw"}, k.Line)
 	s.Shell = "tmsh"
@@ -238,7 +258,7 @@ func TestNotBashAndBadKeyFile(t *testing.T) {
 
 func TestPinRefusesALink(t *testing.T) {
 	s, tg, _ := setupServer(t, "pw")
-	key, _ := ScanHostKey(context.Background(), tg.Host, tg.Port, 5*time.Second)
+	key, _ := ScanHostKey(context.Background(), tg.Host, tg.Port, "", 5*time.Second)
 	dir := filepath.Dir(tg.KnownHosts)
 	os.MkdirAll(dir, 0o700)
 	victim := filepath.Join(t.TempDir(), "victim")
@@ -265,7 +285,7 @@ func TestLoginErrorsDoNotLeakPaths(t *testing.T) {
 
 func TestPinRefusesAHardLinkedFile(t *testing.T) {
 	_, tg, _ := setupServer(t, "pw")
-	key, _ := ScanHostKey(context.Background(), tg.Host, tg.Port, 5*time.Second)
+	key, _ := ScanHostKey(context.Background(), tg.Host, tg.Port, "", 5*time.Second)
 	os.MkdirAll(filepath.Dir(tg.KnownHosts), 0o700)
 	victim := filepath.Join(t.TempDir(), "victim")
 	os.WriteFile(victim, []byte("keep me\n"), 0o600)
@@ -288,11 +308,11 @@ func TestLoginIsBoundToTheConfirmedHostKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	confirmed, err := ScanHostKey(ctx, good.Host, good.Port, 5*time.Second)
+	confirmed, err := ScanHostKey(ctx, good.Host, good.Port, "", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := ScanHostKey(ctx, other.Host, other.Port, 5*time.Second)
+	theirs, err := ScanHostKey(ctx, other.Host, other.Port, "", 5*time.Second)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -305,5 +325,53 @@ func TestLoginIsBoundToTheConfirmedHostKey(t *testing.T) {
 	}
 	if _, err := Authorize(ctx, Target{Host: good.Host, Port: good.Port, KnownHosts: "/nonexistent", HostKey: confirmed}, Auth{Password: "pw"}, k.Line); len(good.Logins) == 0 {
 		t.Errorf("the confirmed host was refused: %v", err)
+	}
+}
+
+// A BIG-IP has several host keys. Whichever one is pinned, it is the one asked for; a changed one is noticed.
+func TestPinnedKeyTypeIsAskedFor(t *testing.T) {
+	s := sshtest.StartTwoKeys(t, "pw")
+	ctx := context.Background()
+	ed, ec := s.HostKey, s.ECDSAKey
+	k, err := Generate(filepath.Join(t.TempDir(), "keys"), "k", "ed25519", "f5-cert-push@test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	tg := Target{Host: s.Host, Port: s.Port}
+	if _, err := Authorize(ctx, Target{Host: tg.Host, Port: tg.Port, HostKey: ed}, Auth{Password: "pw"}, k.Line); err != nil {
+		t.Fatal(err)
+	}
+	pin := func(pub ssh.PublicKey) {
+		tg.KnownHosts = filepath.Join(t.TempDir(), "known_hosts")
+		if err := Pin(tg.KnownHosts, tg.Host, tg.Port, pub); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, pub := range map[string]ssh.PublicKey{"ed25519": ed, "ecdsa": ec} {
+		pin(pub)
+		got, err := ScanHostKey(ctx, tg.Host, tg.Port, tg.KnownHosts, 5*time.Second)
+		if err != nil || Fingerprint(got) != Fingerprint(pub) {
+			t.Errorf("%s is pinned, but the scan shows %v %v", name, got, err)
+		}
+		if r := TestLogin(ctx, tg, k.Path); !r.Login || r.HostKey != "pinned" {
+			t.Errorf("%s is pinned: %+v", name, r)
+		}
+	}
+	// another key of a type that the host has, and one of a type that it does not have
+	other := sshtest.Start(t, "")
+	rsaKey, _ := rsa.GenerateKey(rand.Reader, 2048)
+	rsaPub, _ := ssh.NewPublicKey(&rsaKey.PublicKey)
+	for name, pub := range map[string]ssh.PublicKey{"ed25519": other.HostKey, "rsa": rsaPub} {
+		pin(pub)
+		if r := TestLogin(ctx, tg, k.Path); r.Login || r.HostKey != "changed" {
+			t.Errorf("a wrong %s key: %+v", name, r)
+		}
+		got, err := ScanHostKey(ctx, tg.Host, tg.Port, tg.KnownHosts, 5*time.Second)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if st, _ := Known(tg.KnownHosts, tg.Host, tg.Port, got); st != "changed" {
+			t.Errorf("a wrong %s key: the scan says %s", name, st)
+		}
 	}
 }

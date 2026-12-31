@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -89,11 +90,13 @@ type sshRow struct {
 }
 
 type sshView struct {
-	Keys []*sshkey.Key
-	Rows []sshRow
-	Err  string
-	Host string // this server's name, for the key comment
-	Sum  string // the configuration's checksum, for the "Add a BIG-IP" form
+	Keys    []*sshkey.Key
+	Rows    []sshRow
+	Err     string
+	Host    string // this server's name, for the key comment
+	Sum     string // the configuration's checksum, for the "Add a BIG-IP" form
+	Add     string // an address to put in that form
+	Missing []missingPeer
 }
 
 func (s *Server) getSSH(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -104,6 +107,10 @@ func (s *Server) getSSH(w http.ResponseWriter, r *http.Request, ss *session) {
 		v.Err = err.Error()
 	} else {
 		v.Sum = conf.Checksum(cur)
+	}
+	_, v.Missing = haPairs(f5s, s.loadHA())
+	if a, err := netip.ParseAddr(r.URL.Query().Get("add")); err == nil {
+		v.Add = a.String()
 	}
 	for _, f := range f5s {
 		row := sshRow{F5: f}
@@ -230,7 +237,7 @@ func (s *Server) scan(ctx context.Context, f conf.F5) (sshkey.Target, *hostKeyVi
 	if err != nil {
 		return t, nil, err
 	}
-	key, err := sshkey.ScanHostKey(ctx, f.Host, f.Port, 15*time.Second)
+	key, err := sshkey.ScanHostKey(ctx, f.Host, f.Port, t.KnownHosts, 15*time.Second)
 	if err != nil {
 		return t, nil, fmt.Errorf("cannot reach %s:%d: %v", f.Host, f.Port, err)
 	}
@@ -279,7 +286,7 @@ func (s *Server) postSSHPin(w http.ResponseWriter, r *http.Request, ss *session)
 		v.Mismatch = true
 		s.audit.log("ssh.pin.mismatch", ss.User, clientAddr(r), f.Name+" presented "+v.Presented)
 	default:
-		key, err := sshkey.ScanHostKey(r.Context(), f.Host, f.Port, 15*time.Second)
+		key, err := sshkey.ScanHostKey(r.Context(), f.Host, f.Port, t.KnownHosts, 15*time.Second)
 		if err != nil || sshkey.Fingerprint(key) != v.Presented {
 			v.Err = "The BIG-IP presented a different key the second time: not pinned."
 			break
@@ -299,9 +306,10 @@ func (s *Server) postSSHPin(w http.ResponseWriter, r *http.Request, ss *session)
 }
 
 type testView struct {
-	F5     conf.F5
-	Report *sshkey.Report
-	Err    string
+	F5      conf.F5
+	Report  *sshkey.Report
+	Err     string
+	Missing []missingPeer
 }
 
 func (s *Server) postSSHTest(w http.ResponseWriter, r *http.Request, ss *session) {
@@ -322,6 +330,15 @@ func (s *Server) postSSHTest(w http.ResponseWriter, r *http.Request, ss *session
 		}
 		v.Report = sshkey.TestLogin(r.Context(), t, f.SSHKey)
 		s.audit.log("ssh.test", ss.User, clientAddr(r), fmt.Sprintf("%s login=%v", f.Name, v.Report.Login))
+		s.learnHA(f.Host, v.Report)
+		if f5s, _, err := s.f5s(); err == nil {
+			_, all := haPairs(f5s, s.loadHA())
+			for _, m := range all {
+				if m.Unit == f.Name {
+					v.Missing = append(v.Missing, m)
+				}
+			}
+		}
 	}
 	s.render(w, "ssh-test", http.StatusOK, s.pageFor(ss, "Test the login", v))
 }

@@ -46,7 +46,7 @@
   <input type="hidden" name="csrf" value="{{.CSRF}}">
   <h2>Draft from a BIG-IP</h2>
   <p><small>Reads a BIG-IP and writes a draft with suggested sections. The draft is a separate file; it never replaces the live configuration without your review.</small></p>
-  <label>BIG-IP <select name="bigip">{{range .Data.Bigips}}<option>{{.}}</option>{{end}}</select></label>
+  <label>BIG-IP <select name="bigip"><option value="">all of them (needed for an HA pair: its deployments then name both units)</option>{{range .Data.Bigips}}<option>{{.}}</option>{{end}}</select></label>
   <button type="submit">Make a draft</button>
 </form>
 {{else}}

@@ -1,6 +1,7 @@
 package web
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -465,13 +466,16 @@ func (s *Server) postConfigDraft(w http.ResponseWriter, r *http.Request, ss *ses
 		s.refuse(w, ss, http.StatusInternalServerError, "The drafts folder cannot be made.")
 		return
 	}
-	p := runner.Params{"bigip": bigip, "path": filepath.Join(dir, "draft-"+s.now().UTC().Format("20060102T150405Z")+".conf")}
+	p := runner.Params{"path": filepath.Join(dir, "draft-"+s.now().UTC().Format("20060102T150405Z")+".conf")}
+	if bigip != "" {
+		p["bigip"] = bigip
+	}
 	j, err := s.startJob(ss.User, "draft", p, "")
 	if err != nil {
 		s.failStart(w, r, ss, "draft", err)
 		return
 	}
-	s.audit.log("job.start", ss.User, clientAddr(r), "draft "+bigip)
+	s.audit.log("job.start", ss.User, clientAddr(r), "draft "+cmp.Or(bigip, "every BIG-IP"))
 	http.Redirect(w, r, "/jobs/"+j.ID, http.StatusSeeOther)
 }
 

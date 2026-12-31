@@ -15,6 +15,7 @@ Exits 1 if anything is wrong.
 import filecmp
 import glob
 import html.parser
+import importlib.util
 import os
 import re
 import subprocess
@@ -60,7 +61,12 @@ with tempfile.TemporaryDirectory() as tmp:
                 bad("html/%s is not generated from any document (stale)" % f)
             elif not filecmp.cmp(os.path.join(tmp, f), os.path.join(HTML, f), shallow=False):
                 bad("html/%s differs from its Markdown source (run python tools/build-html.py)" % f)
-print("up to date: compared %d page(s)" % len(spec))
+mod = importlib.util.module_from_spec(s := importlib.util.spec_from_file_location(
+    "build_html", os.path.join(ROOT, "tools", "build-html.py")))
+s.loader.exec_module(mod)
+if open(mod.GUIDE, encoding="utf-8", newline="").read() != mod.guide_template():
+    bad("the web interface's lab guide differs from docs/LAB-WEB.md (run python tools/build-html.py)")
+print("up to date: compared %d page(s) and the lab guide in the web interface" % len(spec))
 
 
 # ---- 3a. links in the HTML pages ----------------------------------------------------------

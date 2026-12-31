@@ -8,7 +8,7 @@
   <tbody>
   {{range .Data.Deploys}}
   <tr><td>{{.Name}} <small>{{.Env}}</small></td><td>{{.Certificate}}</td>
-    <td>{{range .Bigips}}{{.Name}} <small>{{.Host}}</small><br>{{end}}</td>
+    <td>{{range .Bigips}}{{.Name}} <small>{{.Host}}</small><br>{{end}}{{with index $.Data.Half .Name}}<small class="hint">Only one unit of an HA pair. On the <a href="/config">Configuration</a> page, add <strong>{{join . ", "}}</strong> to <code>f5</code> of this deployment.</small>{{end}}</td>
     <td><form method="post" action="/deploy"><input type="hidden" name="csrf" value="{{$.CSRF}}"><input type="hidden" name="dep" value="{{.Name}}"><button type="submit">Dry run</button></form></td></tr>
   {{end}}
   </tbody>

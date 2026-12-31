@@ -3,7 +3,7 @@
 A web front end for `f5-cert-push.sh`. It does not reimplement the tool: it runs it, with a fixed list of
 actions, and shows what the tool reports with `--json`. See [`design/GUI-PLAN.md`](../design/GUI-PLAN.md) for the plan.
 
-**Status: released with f5-cert-push 2.7.0.** Working now: accounts and sign-in, the dashboard, a
+**Status: released with f5-cert-push 2.8.0.** Working now: accounts and sign-in, the dashboard, a
 read-only check of every deployment, discovery of a BIG-IP, certificate upload, deploying (dry run, confirm, run),
 backups and rollback, renaming a profile, editing the configuration, the SSH key wizard, remote access with
 HTTPS and an allow-list, accounts and settings in the browser, an audit log, notifications, and an installer. See
@@ -11,7 +11,8 @@ HTTPS and an allow-list, accounts and settings in the browser, an audit log, not
 
 ## Install on a new server (Linux, systemd)
 
-You need root on the server, and SSH (port 22) from it to the BIG-IPs. No Go, Node, Python or database is needed.
+You need root on the server, and SSH (port 22) from it to the BIG-IPs. No Go, Node, Python or database is needed;
+[what the server needs](#what-the-server-needs) is on almost every Linux server already, and the installer checks it.
 The tool goes in `/opt`, not in a home folder: the service runs as its own account and cannot enter a home folder.
 
 ```bash
@@ -26,11 +27,22 @@ The installer asks for the manager's user name and password, then the interface 
 ssh -L 9446:127.0.0.1:9446 you@server
 ```
 
-(Later, [remote access](#remote-access-accounts-and-the-audit-log) lets chosen addresses in over HTTPS, with no tunnel.)
+**Without a tunnel:** give the installer an address of this server to listen on and who may connect. It then answers over
+HTTPS on that address, only to those sources, and prints the address to open and the certificate's fingerprint:
+
+```bash
+sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh --listen 192.0.2.10 --allow 198.51.100.0/24
+```
+
+Run it with these options at any time, also on a server that has the interface already. `--allow` takes several
+addresses or networks, separated by commas; `--port N` changes the port. More in
+[remote access](#remote-access-accounts-and-the-audit-log).
 
 The rest is done in the browser:
 
-1. **SSH keys > Add a BIG-IP**: a short name and the address. For a pair, add both units.
+1. **SSH keys > Add a BIG-IP**: a short name and the address. **For an HA pair, add both units**, one after the other:
+   the tool changes the active one and checks the standby. After a login test the interface knows the pair, and says so
+   when the other unit, or its name in a deployment, is missing.
 2. **SSH keys > Make the key**, then **Use this key** for each BIG-IP. Keep the offered type, ECDSA: many BIG-IPs
    silently ignore ed25519 keys.
 3. Put the key on each BIG-IP: the page shows one command to run on this server (it asks for the BIG-IP's root
@@ -41,7 +53,32 @@ The rest is done in the browser:
    BIG-IP's default certificate, add a `cert` and a `deploy` section with the form instead.
 6. **Certificates**: upload the files, whatever their names. **Deploy**: dry run, look, confirm.
 
+### What the server needs
+
+```bash
+sudo /opt/f5-cert-push/f5-cert-push-gui-install.sh --check
+```
+
+checks all of this and changes nothing. A normal run does the same check first and stops, before anything is changed,
+with everything that is missing and the command that installs it (it installs no packages itself).
+
+| Need | Package, if it is missing (Debian/Ubuntu; RHEL family) |
+|---|---|
+| Linux on x86-64 or arm64, and root (`sudo`) | |
+| systemd, running. Most containers have none, and WSL needs `systemd=true` in `/etc/wsl.conf` | |
+| bash 4.2 or newer | |
+| `ssh`, `ssh-keygen`, `ssh-keyscan`: the client. An SSH *server* is needed only for your own logins and the tunnel | `openssh-client`; `openssh-clients` |
+| `openssl` (older than 1.1.0 gives a warning: chains cannot be verified) | `openssl` |
+| `curl` or `wget`, only to download the program (not with `--from DIR`) | `curl` |
+| `awk`, `sed`, `grep`, `find`, `cmp` and the GNU core tools | `gawk`, `sed`, `grep`, `findutils`, `diffutils`, `coreutils` |
+| `useradd`, `runuser` | `passwd`, `util-linux`; `shadow-utils`, `util-linux` |
+| TCP port 9446 free on the address it listens on | |
+
+`git` is needed only to fetch the files with `git clone`, and `setfacl` (package `acl`) only for `--grant-backups`.
+
 ### What the installer does
+
+It checks the server first (above), then:
 
 1. Picks the program for this machine (x86-64 or arm64) from `--from DIR`, `dist/` next to the script, or the latest
    release (`--url`), and **checks its SHA-256 before running it**; a mismatch installs nothing.
@@ -51,7 +88,9 @@ The rest is done in the browser:
 4. Installs `/usr/local/bin/f5-cert-push-gui` and a hardened `f5-cert-push-gui.service`, whose write list is the
    data folder, the configuration's folder, `backup_dir_local` and the folders of the certificate files it finds in
    the configuration (add more with `--rw PATH`).
-5. Starts it and, at a console, runs `init` to make the manager account.
+5. With `--listen` and `--allow`, saves who may connect. If the service does not start with them, the previous
+   settings are put back.
+6. Starts it and, at a console, runs `init` to make the manager account.
 
 It reports what the service account cannot read or write, with the commands that fix it.
 `--help` lists the options (another configuration path, account or data folder).
@@ -235,7 +274,7 @@ The page runs the scripts in [`lab/`](../lab), which build the practice lab of [
 2. **Build the lab**: choose the active and the standby unit, optionally give three unused addresses for the virtual
    servers, and type the active unit's name to confirm. It is refused if the pair is not In Sync or already has
    `lab-*` objects.
-3. Do the exercises: download the certificates you were "sent" (some are bad on purpose), load them on
+3. Do the exercises of the **Lab guide** (a button on the page; the same text is [LAB-WEB.md](../docs/LAB-WEB.md)): download the certificates you were "sent" (some are bad on purpose), load them on
    **Certificates**, add the `cert` and `deploy` sections on **Configuration**, deploy, roll back.
 4. **Reset the lab** gives the three profiles their starting certificates again and removes what was added since: the
    versions the tool installed, other `lab-*` profiles and virtual servers, and the lab's backup sets on the BIG-IPs.
@@ -261,7 +300,7 @@ a build stops part way, the page says so and offers Remove. The lab's files are 
 ## Remote access, accounts and the audit log
 
 Out of the box the program listens on `127.0.0.1:9446` over plain HTTP and nothing else can reach it. To reach it
-from other machines, as the manager (Settings page) or on the server:
+from other machines, use the installer's `--listen` and `--allow`, the Settings page (as the manager), or this command:
 
 ```bash
 sudo f5-cert-push-gui remote enable --listen 192.0.2.10 --port 9446 --allow 198.51.100.0/24
@@ -272,6 +311,8 @@ sudo f5-cert-push-gui remote disable        # back to this machine only
 
 - `--listen` is an address of this machine (never `0.0.0.0`), and `--allow` is required: an address or network (a
   `/0` network is refused). Connections from anywhere else are closed before any TLS handshake or page.
+- Without `--port` or `--tls`, the port and the HTTPS certificate stay as they are.
+- No firewall is changed. If one runs on the server or in between, allow the port from the same sources.
 - Remote access needs HTTPS. `--tls self-signed` (the default) makes a certificate on first start in `DATA/tls`, valid for a year and
   remade before it expires; the service prints its SHA-256 fingerprint at start so you can compare it on the first visit.
   `--tls custom --cert FILE --key FILE` uses your own.

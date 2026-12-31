@@ -58,7 +58,7 @@
 #   --yes           do not ask for confirmation
 set -euo pipefail
 
-VERSION="2.7.0"
+VERSION="2.8.0"
 HM="${HOME:-$(cd ~ 2>/dev/null && pwd || echo .)}"
 HOST="" PORT=22 BUSER=root KEY="" PREFIX=lab KCOMMENT="f5-cert-push-lab" FORCESYNC=0 STALE=0 LOCAL="" DRY=0 YES=0
 CLEANUP=0 TOOLKEY="" RESET=0 KHF="" BATCH=0
@@ -238,9 +238,9 @@ done
 echo "$n"
 EOF
 }
-GROUP="$(printf '%s\n' "$INV" | awk -F'|' '$1 == "GROUP" {print $2; exit}')"
-GMEM="$(printf '%s\n' "$INV" | awk -F'|' '$1 == "GROUP" {print $3; exit}')"
-GPRE=""; [[ -n "$GROUP" ]] && GPRE="$(printf '%s\n' "$INV" | awk -F'|' -v g="$GROUP" '$1 == "GSTAT" && $2 == g {print $3; exit}')"
+GROUP="$(awk -F'|' '$1 == "GROUP" {print $2; exit}' <<<"$INV")"
+GMEM="$(awk -F'|' '$1 == "GROUP" {print $3; exit}' <<<"$INV")"
+GPRE=""; [[ -n "$GROUP" ]] && GPRE="$(awk -F'|' -v g="$GROUP" '$1 == "GSTAT" && $2 == g {print $3; exit}' <<<"$INV")"
 
 sync_group() {   # synchronise the group after a change, if it was In Sync before (or --sync)
   [[ -n "$GROUP" ]] || return 0
@@ -266,14 +266,14 @@ if (( RESET )); then
   KEEPPROF="lab-app1-clientssl lab-app2-clientssl lab-wild-clientssl"
   KEEPCERT="lab-app1.crt lab-app2.crt lab-wild.crt lab-wild-ec.crt lab-spare.crt lab-legacy.crt lab-issuing-ca.crt"
   KEEPKEY="lab-app1.key lab-app2.key lab-wild.key lab-wild-ec.key lab-spare.key lab-legacy.key"
-  have() { printf '%s\n' "$INV" | awk -F'|' -v k="$1" -v n="$2" '$1 == k && $2 == n {f = 1} END {exit !f}'; }
+  have() { awk -F'|' -v k="$1" -v n="$2" '$1 == k && $2 == n {f = 1} END {exit !f}' <<<"$INV"; }
   missing=""
   for n in $KEEPVS; do have VS "$n" || missing+=" $n"; done
   for n in $KEEPPROF; do have PROFILE "$n" || missing+=" $n"; done
   for n in $KEEPCERT; do have CERT "$n" || missing+=" $n"; done
   for n in $KEEPKEY; do have KEY "$n" || missing+=" $n"; done
   [[ -z "$missing" ]] || die "cannot reset: the lab is not complete on $ACTIVE (missing:$missing). Remove it and build it again; nothing was changed"
-  extra() { printf '%s\n' "$INV" | awk -F'|' -v k="$1" -v keep=" $2 " '$1 == k && index(keep, " " $2 " ") == 0 {print $2}'; }
+  extra() { awk -F'|' -v k="$1" -v keep=" $2 " '$1 == k && index(keep, " " $2 " ") == 0 {print $2}' <<<"$INV"; }
   XVS="$(extra VS "$KEEPVS")"; XPROF="$(extra PROFILE "$KEEPPROF")"
   XCERT="$(extra CERT "$KEEPCERT")"; XKEY="$(extra KEY "$KEEPKEY")"
   NB="$(printf '%s\n' "$FILES" | grep -c '^BACKUP|' || true)"
@@ -286,7 +286,7 @@ if (( RESET )); then
   echo "  removed: $NB backup folder(s) under /shared/cert-backups/lab-*"
   echo "  kept:    SSH keys, and the lab's files on this machine"
   BLOCK="$(printf '%s\n' "$INV" | grep -E '^(OTHERVS|OTHERPROF)\|' || true)"
-  [[ -z "$BLOCK" ]] || warn "used outside the lab (left alone; a lab item it uses cannot be removed): $(printf '%s\n' "$BLOCK" | awk -F'|' '{printf "%s uses %s; ", $2, $3}')"
+  [[ -z "$BLOCK" ]] || warn "used outside the lab (left alone; a lab item it uses cannot be removed): $(awk -F'|' '{printf "%s uses %s; ", $2, $3}' <<<"$BLOCK")"
   if (( DRY )); then info "dry run: nothing was changed"; exit 0; fi
   if (( ! YES )); then
     read -r -p "Reset the lab on $ACTIVE? [y/N] " a || a=""
@@ -329,10 +329,10 @@ EOF
   for h in "${ALL[@]}"; do
     [[ "$h" == "$ACTIVE" ]] || [[ -n "$GROUP" && ( "$GPRE" == "In Sync" || "$FORCESYNC" == 1 ) ]] || continue
     c="$(chk "$h")" || { bad+="$h cannot be read; "; continue; }
-    [[ "$(printf '%s\n' "$c" | awk -F'|' '$1 == "N" {print $2}')" == 19 ]] || bad+="$h has $(printf '%s\n' "$c" | awk -F'|' '$1 == "N" {print $2}') lab items, not 19; "
-    printf '%s\n' "$c" | grep -qx 'P|lab-app1-clientssl|lab-app1.crt' || bad+="$h: lab-app1-clientssl does not use lab-app1.crt; "
-    printf '%s\n' "$c" | grep -qx 'P|lab-app2-clientssl|lab-app2.crt' || bad+="$h: lab-app2-clientssl does not use lab-app2.crt; "
-    printf '%s\n' "$c" | grep -qx 'P|lab-wild-clientssl|lab-wild-ec.crt,lab-wild.crt' || bad+="$h: lab-wild-clientssl does not use lab-wild.crt and lab-wild-ec.crt; "
+    [[ "$(awk -F'|' '$1 == "N" {print $2}' <<<"$c")" == 19 ]] || bad+="$h has $(awk -F'|' '$1 == "N" {print $2}' <<<"$c") lab items, not 19; "
+    grep -qx 'P|lab-app1-clientssl|lab-app1.crt' <<<"$c" || bad+="$h: lab-app1-clientssl does not use lab-app1.crt; "
+    grep -qx 'P|lab-app2-clientssl|lab-app2.crt' <<<"$c" || bad+="$h: lab-app2-clientssl does not use lab-app2.crt; "
+    grep -qx 'P|lab-wild-clientssl|lab-wild-ec.crt,lab-wild.crt' <<<"$c" || bad+="$h: lab-wild-clientssl does not use lab-wild.crt and lab-wild-ec.crt; "
   done
   for h in "${ALL[@]}"; do
     n="$(on "$h" 'ls -1d /shared/cert-backups/lab-* 2>/dev/null | wc -l' </dev/null)" || n=1   # (grep -c fails on 0)
@@ -348,7 +348,7 @@ echo "Lab items (prefix ${PREFIX}-) found:"
 echo "  on the active unit $ACTIVE (configuration${GROUP:+, synchronised in $GROUP: ${GPRE:-unknown}}):"
 printf '    %-28s %s\n' "virtual servers" "$(count "$INV" VS)" "client-ssl profiles" "$(count "$INV" PROFILE)" \
   "certificates" "$(count "$INV" CERT)" "keys" "$(count "$INV" KEY)"
-printf '%s\n' "$INV" | awk -F'|' '$1 == "VS" || $1 == "PROFILE" {printf "      %-8s %s\n", tolower($1), $2}'
+awk -F'|' '$1 == "VS" || $1 == "PROFILE" {printf "      %-8s %s\n", tolower($1), $2}' <<<"$INV"
 # an unsynchronised peer can still hold the lab configuration
 PEERCFG=0
 for h in "${ALL[@]}"; do
@@ -358,7 +358,7 @@ for h in "${ALL[@]}"; do
 done
 for h in "${ALL[@]}"; do
   echo "  files on $h:"
-  printf '%s\n' "$FILES" | awk -F'|' -v h="$h" '$2 == h && $1 != "" {printf "      %-8s %s  (%s)\n", tolower($1), $3, $4}'
+  awk -F'|' -v h="$h" '$2 == h && $1 != "" {printf "      %-8s %s  (%s)\n", tolower($1), $3, $4}' <<<"$FILES"
 done
 BLOCK="$(printf '%s\n' "$INV" | grep -E '^(OTHERVS|OTHERPROF)\|' || true)"
 if [[ -n "$BLOCK" ]]; then
@@ -373,8 +373,8 @@ if [[ -n "$GROUP" ]]; then
     warn "$ACTIVE is in device group $GROUP ($GMEM): give the other unit(s) with --peer to clean their files (backups, SSH key) too"
   fi
 fi
-printf '%s\n' "$FILES" | grep -q '^STAGENEW|' && warn "a recent f5-cert-push staging directory exists: is a run going on? (not removed)"
-if printf '%s\n' "$FILES" | grep -qE '^(STAGE|LOCK)\|' && (( ! STALE )); then
+grep -q '^STAGENEW|' <<<"$FILES" && warn "a recent f5-cert-push staging directory exists: is a run going on? (not removed)"
+if grep -qE '^(STAGE|LOCK)\|' <<<"$FILES" && (( ! STALE )); then
   warn "stale f5-cert-push staging directories or a lock exist (listed above): not removed without --remove-stale"
 fi
 if [[ -n "$LOCAL" ]]; then

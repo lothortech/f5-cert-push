@@ -1,7 +1,8 @@
 {{define "content"}}
-<h1>SSH keys</h1>
+<div class="head"><h1>SSH keys</h1>{{if .Data.Sum}}<a class="btn" href="#add">Add a BIG-IP</a>{{end}}</div>
 <p>The tool logs in to each BIG-IP with an SSH key made for it alone. The steps: <strong>1</strong> make the key, <strong>2</strong> put its public half on the BIG-IP, <strong>3</strong> check and pin the BIG-IP's host key, <strong>4</strong> test the login. The private key never leaves this server and is never shown.</p>
 {{with .Data.Err}}<p class="msg bad">{{.}}</p>{{end}}
+{{range .Data.Missing}}<p class="msg warn">{{template "missing" .}}</p>{{end}}
 
 <h2>1. Keys</h2>
 {{if .Data.Keys}}
@@ -36,13 +37,13 @@
 <p><small>The host key is pinned in <code>known_hosts</code> of the account that runs the tool (or the <code>known_hosts_file</code> you set).</small></p>
 {{else}}<p>The configuration has no BIG-IP yet: add one here.</p>{{end}}
 {{if .Data.Sum}}
-<form method="post" action="/config/propose" class="card narrow">
+<form method="post" action="/config/propose" class="card narrow" id="add">
   <input type="hidden" name="csrf" value="{{.CSRF}}"><input type="hidden" name="sum" value="{{.Data.Sum}}"><input type="hidden" name="new_kind" value="f5">
   <h3>Add a BIG-IP</h3>
   <label>Name <input name="new_name" placeholder="bigip-a" pattern="[A-Za-z0-9][A-Za-z0-9._-]*" maxlength="64" required></label>
-  <input type="hidden" name="new_key" value="host"><label>Management address <input name="new_val" placeholder="192.0.2.10" maxlength="253" required></label>
+  <input type="hidden" name="new_key" value="host"><label>Management address <input name="new_val" value="{{.Data.Add}}" placeholder="192.0.2.10" maxlength="253" required></label>
   <button type="submit">Review the change</button>
-  <p><small>For an HA pair, add both units. You see the change and confirm it before it is saved.</small></p>
+  <p><small>For an HA pair, add both units, one after the other, each with its own management address. You see the change and confirm it before it is saved.</small></p>
 </form>
 {{end}}
 {{end}}

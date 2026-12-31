@@ -28,7 +28,7 @@ import (
 )
 
 // version is set at build time (gui/build.sh: -ldflags "-X main.version=...").
-var version = "2.7.0"
+var version = "2.8.0"
 
 var usage = `f5-cert-push-gui ` + version + `
 
@@ -446,9 +446,9 @@ func cmdRemote(args []string) error {
 	fs := flag.NewFlagSet("remote "+sub, flag.ContinueOnError)
 	data := dataFlag(fs)
 	listen := fs.String("listen", "", "IP address of this machine to listen on")
-	port := fs.Int("port", settings.DefaultPort, "port")
+	port := fs.Int("port", 0, "port (default: as it is now, 9446 at first)")
 	allow := fs.String("allow", "", "allowed sources: addresses or networks, comma separated")
-	mode := fs.String("tls", settings.TLSSelfSigned, "self-signed or custom")
+	mode := fs.String("tls", "", "self-signed or custom (default: as it is now, self-signed at first)")
 	cert := fs.String("cert", "", "certificate file (with --tls custom)")
 	key := fs.String("key", "", "key file (with --tls custom)")
 	if _, err := parse(fs, rest); err != nil {
@@ -467,14 +467,30 @@ func cmdRemote(args []string) error {
 		if *listen == "" || *allow == "" {
 			return errors.New("remote enable needs --listen IP and --allow NET (an address or network); there is no 'anywhere'")
 		}
-		st.Listen = net.JoinHostPort(*listen, fmt.Sprint(*port))
+		pt := fmt.Sprint(settings.DefaultPort)
+		if _, now, err := net.SplitHostPort(st.Listen); err == nil {
+			pt = now
+		}
+		if *port != 0 {
+			pt = fmt.Sprint(*port)
+		}
+		st.Listen = net.JoinHostPort(*listen, pt)
 		st.Allow = nil
 		for _, a := range strings.Split(*allow, ",") {
 			if a = strings.TrimSpace(a); a != "" {
 				st.Allow = append(st.Allow, a)
 			}
 		}
-		st.TLS, st.CertFile, st.KeyFile = *mode, *cert, *key
+		// without --tls, HTTPS stays as it is: an administrator's own certificate must not be dropped by a new address
+		if *mode != "" || *cert != "" || *key != "" || st.TLS == settings.TLSOff {
+			if *mode == "" {
+				*mode = settings.TLSSelfSigned
+				if *cert != "" || *key != "" {
+					*mode = settings.TLSCustom
+				}
+			}
+			st.TLS, st.CertFile, st.KeyFile = *mode, *cert, *key
+		}
 	case "disable":
 		d := settings.Default()
 		st.Listen, st.TLS, st.CertFile, st.KeyFile = d.Listen, d.TLS, "", ""
